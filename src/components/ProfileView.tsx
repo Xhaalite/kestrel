@@ -144,28 +144,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       });
       onProfileUpdated(savedProfile);
       setEditing(false);
-      const keptUrls = new Set([avatarUrl, bannerUrl]);
-      const obsoleteUrls = new Set([
-        viewedUser.avatarUrl,
-        viewedUser.bannerUrl,
-      ]);
-      obsoleteUrls.delete('');
+      const keptUrls = new Set([avatarUrl, bannerUrl].filter(Boolean));
+      const cleanupList: string[] = [];
+
       for (const pendingUrl of pendingUploadsRef.current) {
-        if (!keptUrls.has(pendingUrl)) obsoleteUrls.add(pendingUrl);
+        if (!keptUrls.has(pendingUrl)) {
+          cleanupList.push(pendingUrl);
+        }
       }
-      for (const keptUrl of keptUrls) pendingUploadsRef.current.delete(keptUrl);
-      const cleanupList = Array.from(obsoleteUrls);
-      const cleanupResults = await Promise.allSettled(
-        cleanupList.map(deleteRemoteMedia),
-      );
-      cleanupResults.forEach((result, index) => {
-        if (result.status === 'fulfilled')
-          pendingUploadsRef.current.delete(cleanupList[index]);
-      });
-      if (cleanupResults.some((result) => result.status === 'rejected')) {
-        setError(
-          'Profile saved, but an unused image could not be removed from storage.',
+
+      pendingUploadsRef.current.clear();
+
+      if (cleanupList.length > 0) {
+        const cleanupResults = await Promise.allSettled(
+          cleanupList.map(deleteRemoteMedia),
         );
+        if (cleanupResults.some((result) => result.status === 'rejected')) {
+          setError(
+            'Profile saved, but an unused image could not be removed from storage.',
+          );
+        }
       }
     } catch (err) {
       setError(
@@ -228,7 +226,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
 
-          <div className='flexitems-center gap-2 pt-12'>
+          <div className='flex items-center gap-2 pt-12'>
             {isOwner ? (
               <div className='flex flex-wrap items-center gap-3'>
                 <button
