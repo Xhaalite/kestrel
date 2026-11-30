@@ -1,4 +1,8 @@
-export type Timestamp = number | string | Date | { toMillis(): number; toDate(): Date };
+export type Timestamp =
+  | number
+  | string
+  | Date
+  | { toMillis(): number; toDate(): Date };
 
 export const MAX_POST_LENGTH = 280;
 export const MAX_BIO_LENGTH = 160;
@@ -99,7 +103,13 @@ export interface DirectMessage {
   createdAt: Timestamp;
 }
 
-export type NotificationType = 'mention' | 'reply' | 'like' | 'repost' | 'follow' | 'dm';
+export type NotificationType =
+  | 'mention'
+  | 'reply'
+  | 'like'
+  | 'repost'
+  | 'follow'
+  | 'dm';
 
 export interface AppNotification {
   id: string;

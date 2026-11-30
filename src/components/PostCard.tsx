@@ -29,6 +29,7 @@ interface PostCardProps {
   onUpdatePost: (post: PostItem, newContent: string) => Promise<void>;
   onDeletePost: (post: PostItem) => Promise<void>;
   onOpenThread?: (post: PostItem) => void;
+  onOpenQuotedPost?: (quotedPost: PostItem) => void;
 }
 
 export function formatRelativeTime(ts?: Timestamp | null): string {
@@ -67,6 +68,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   onUpdatePost,
   onDeletePost,
   onOpenThread,
+  onOpenQuotedPost,
 }) => {
   const isOwner = post.authorUid === currentUser.uid;
   const displayAuthorName = authorProfile?.displayName || post.authorName;
@@ -339,7 +341,14 @@ export const PostCard: React.FC<PostCardProps> = ({
               />
 
               {repostedPost && (
-                <div className="mt-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    (onOpenQuotedPost ?? onOpenThread)?.(repostedPost);
+                  }}
+                  className="mt-3 w-full text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
+                >
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-semibold text-slate-900 dark:text-slate-100">
                       {repostedPost.authorName}
@@ -353,7 +362,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                   <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 line-clamp-3">
                     {repostedPost.isEncrypted ? '[Encrypted private post]' : repostedPost.content}
                   </p>
-                </div>
+                </button>
               )}
             </>
           )}
@@ -406,5 +415,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       </div>
     </article>
-  );
-};
+  )
+}
+
+export default PostCard;

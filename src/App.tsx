@@ -462,6 +462,13 @@ function KestrelApp() {
     }
   };
 
+  const handleOpenQuotedPost = useCallback(
+    (quotedPost: PostItem) => {
+      setThreadPost(postsById.get(quotedPost.id) ?? quotedPost);
+    },
+    [postsById],
+  );
+
   const handleToggleLike = async (post: PostItem) => {
     if (!currentUser) return;
     const wasLiked = likedSet.has(post.id);
@@ -474,7 +481,6 @@ function KestrelApp() {
     try {
       await toggleLikePost(post, currentUser, wasLiked, sendPushViaWs);
     } catch {
-      // Revert optimistic state on error
       setLikedSet((prev) => {
         const next = new Set(prev);
         if (wasLiked) next.add(post.id);
@@ -638,7 +644,7 @@ function KestrelApp() {
         </div>
       )}
 
-      {/* Mobile Top Bar (Compact 52px, <= 15% sticky cap with bottom nav) */}
+      {/* Mobile Top Bar */}
       <header className="md:hidden sticky top-0 z-30 h-[52px] px-4 bg-white/90 dark:bg-[#090D16]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
         <button
           type="button"
@@ -687,7 +693,7 @@ function KestrelApp() {
       </header>
 
       <div className="max-w-7xl mx-auto flex justify-center">
-        {/* Left Navigation Sidebar (Desktop & Tablet) */}
+        {/* Left Navigation Sidebar */}
         <aside className="hidden md:flex flex-col justify-between w-[240px] xl:w-[260px] shrink-0 sticky top-0 h-screen px-4 py-5">
           <div>
             <div className="px-3 flex items-center justify-between">
@@ -789,7 +795,6 @@ function KestrelApp() {
 
         {/* Center Stream Column */}
         <main className="w-full max-w-[640px] min-h-screen pb-20 md:pb-8 md:border-x border-slate-200 dark:border-slate-800">
-          {/* Vault Unlock Banner if locked on this device */}
           {!privateKey && (
             <div className="px-4 py-2.5 bg-blue-50/80 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900/50 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200">
@@ -836,7 +841,6 @@ function KestrelApp() {
                 </div>
               </div>
 
-              {/* Mobile Feed Sub-tabs */}
               <div className="md:hidden flex border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
                 {(
                   [
@@ -918,6 +922,7 @@ function KestrelApp() {
                       await deletePostItem(p, currentUser);
                     }}
                     onOpenThread={(p) => setThreadPost(p)}
+                    onOpenQuotedPost={handleOpenQuotedPost}
                   />
                 ))
               )}
@@ -979,7 +984,6 @@ function KestrelApp() {
                 </div>
               </div>
 
-              {/* Trending Hashtags */}
               {trendingHashtags.length > 0 && !searchQuery && !activeHashtag && (
                 <div className="p-4 border-b border-slate-200 dark:border-slate-800">
                   <h2 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-3">
@@ -1006,7 +1010,6 @@ function KestrelApp() {
                 </div>
               )}
 
-              {/* Matching Users */}
               {exploreUsers.length > 0 && (
                 <div className="border-b border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
                   <div className="px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1059,7 +1062,6 @@ function KestrelApp() {
                 </div>
               )}
 
-              {/* Matching Posts */}
               {explorePosts.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
                   No posts match your search or filter criteria.
@@ -1074,6 +1076,7 @@ function KestrelApp() {
                     privateKey={privateKey}
                     liked={likedSet.has(post.id)}
                     bookmarked={bookmarkedSet.has(post.id)}
+                    repostedPost={post.repostOfId ? postsById.get(post.repostOfId) || null : null}
                     onSelectHashtag={handleSelectHashtag}
                     onSelectUser={handleSelectUser}
                     onToggleLike={handleToggleLike}
@@ -1095,6 +1098,7 @@ function KestrelApp() {
                       await deletePostItem(p, currentUser);
                     }}
                     onOpenThread={(p) => setThreadPost(p)}
+                    onOpenQuotedPost={handleOpenQuotedPost}
                   />
                 ))
               )}
@@ -1219,6 +1223,7 @@ function KestrelApp() {
                     privateKey={privateKey}
                     liked={likedSet.has(post.id)}
                     bookmarked={bookmarkedSet.has(post.id)}
+                    repostedPost={post.repostOfId ? postsById.get(post.repostOfId) || null : null}
                     onSelectHashtag={handleSelectHashtag}
                     onSelectUser={handleSelectUser}
                     onToggleLike={handleToggleLike}
@@ -1240,6 +1245,7 @@ function KestrelApp() {
                       await deletePostItem(p, currentUser);
                     }}
                     onOpenThread={(p) => setThreadPost(p)}
+                    onOpenQuotedPost={handleOpenQuotedPost}
                   />
                 ))
               )}
@@ -1308,9 +1314,8 @@ function KestrelApp() {
           )}
         </main>
 
-        {/* Right Discovery & Trends Rail (Desktop) */}
+        {/* Right Discovery & Trends Rail */}
         <aside className="hidden lg:block w-[320px] xl:w-[350px] shrink-0 sticky top-0 h-screen overflow-y-auto px-5 py-5 space-y-5">
-          {/* Quick Search */}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -1327,7 +1332,6 @@ function KestrelApp() {
             />
           </div>
 
-          {/* Trending Hashtags */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40">
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Trending Hashtags
@@ -1357,7 +1361,6 @@ function KestrelApp() {
             )}
           </div>
 
-          {/* Directory / Who to Follow */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40">
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Registered Members
@@ -1413,7 +1416,6 @@ function KestrelApp() {
             </div>
           </div>
 
-          {/* E2EE Vault Status Control */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -1457,7 +1459,7 @@ function KestrelApp() {
         </button>
       )}
 
-      {/* Mobile Fixed Bottom Tab Bar (56px height) */}
+      {/* Mobile Fixed Bottom Tab Bar */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 pb-safe bg-white/95 dark:bg-[#090D16]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center">
         {(
           [
@@ -1570,6 +1572,7 @@ function KestrelApp() {
                 privateKey={privateKey}
                 liked={likedSet.has(threadPost.id)}
                 bookmarked={bookmarkedSet.has(threadPost.id)}
+                repostedPost={threadPost.repostOfId ? postsById.get(threadPost.repostOfId) || null : null}
                 onSelectHashtag={(t) => {
                   setThreadPost(null);
                   handleSelectHashtag(t);
@@ -1599,6 +1602,7 @@ function KestrelApp() {
                   await deletePostItem(p, currentUser);
                   setThreadPost(null);
                 }}
+                onOpenQuotedPost={handleOpenQuotedPost}
               />
               <PostComposer
                 currentUser={currentUser}
@@ -1627,6 +1631,7 @@ function KestrelApp() {
                   privateKey={privateKey}
                   liked={likedSet.has(r.id)}
                   bookmarked={bookmarkedSet.has(r.id)}
+                  repostedPost={r.repostOfId ? postsById.get(r.repostOfId) || null : null}
                   onSelectHashtag={(t) => {
                     setThreadPost(null);
                     handleSelectHashtag(t);
@@ -1655,6 +1660,7 @@ function KestrelApp() {
                   onDeletePost={async (p) => {
                     await deletePostItem(p, currentUser);
                   }}
+                  onOpenQuotedPost={handleOpenQuotedPost}
                 />
               ))}
             </div>
