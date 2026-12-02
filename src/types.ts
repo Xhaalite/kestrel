@@ -18,6 +18,13 @@ export const MEDIA_LIMITS = {
 export type MediaType = 'none' | 'image' | 'audio' | 'video';
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export interface LinkMetadata {
+  url: string;
+  title: string;
+  description: string;
+  image: string;
+}
+
 export interface UserProfile {
   uid: string;
   handle: string;
@@ -58,6 +65,7 @@ export interface PostItem {
   visibility: 'public' | 'private';
   hashtags: string[];
   mentions: string[];
+  linkMetadata: LinkMetadata | null;
   mediaUrl: string;
   mediaType: MediaType;
   mediaName: string;

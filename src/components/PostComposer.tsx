@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Film, Globe, Image as ImageIcon, Lock, Music, X } from 'lucide-react';
+import { Film, Globe, Image as ImageIcon, Lock, Music, X, Smile } from 'lucide-react';
 import { validateMediaFile } from '../lib/media';
-import { MAX_POST_LENGTH, type PostItem, type UserProfile } from '../types';
+import { MAX_POST_LENGTH, type PostItem, type UserProfile, type LinkMetadata } from '../types';
+import { EmojiBoard } from './EmojiBoard';
+import { LinkPreview } from './LinkPreview';
+import { extractUrls, fetchLinkMetadata } from '../lib/linkMetadata';
 
 interface PostComposerProps {
   currentUser: UserProfile;
@@ -14,6 +17,7 @@ interface PostComposerProps {
     content: string;
     mediaFile: File | null;
     encryptPost: boolean;
+    linkMetadata: LinkMetadata | null;
   }) => Promise<void>;
 }
 
@@ -32,7 +36,11 @@ export const PostComposer: React.FC<PostComposerProps> = ({
   const [encryptPost, setEncryptPost] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showEmojiBoard, setShowEmojiBoard] = useState(false);
+  const [linkMetadata, setLinkMetadata] = useState<LinkMetadata | null>(null);
+  const [fetchingLink, setFetchingLink] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const remaining = MAX_POST_LENGTH - content.length;
   const overLimit = remaining < 0;
@@ -58,6 +66,42 @@ export const PostComposer: React.FC<PostComposerProps> = ({
     setMediaPreview(URL.createObjectURL(file));
   };
 
+  const handleEmojiSelect = (emoji: string) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const newContent = content.slice(0, start) + emoji + content.slice(end);
+    setContent(newContent);
+    setShowEmojiBoard(false);
+
+    setTimeout(() => {
+      textarea.selectionStart = textarea.selectionEnd = start + emoji.length;
+      textarea.focus();
+    }, 0);
+  };
+
+  const handleContentChange = async (newContent: string) => {
+    setContent(newContent);
+
+    if (encryptPost) {
+      setLinkMetadata(null);
+      return;
+    }
+
+    const urls = extractUrls(newContent);
+    if (urls.length > 0 && !linkMetadata) {
+      const url = urls[0];
+      setFetchingLink(true);
+      const metadata = await fetchLinkMetadata(url);
+      setFetchingLink(false);
+      setLinkMetadata(metadata);
+    } else if (urls.length === 0) {
+      setLinkMetadata(null);
+    }
+  };
+
   const clearMedia = () => {
     if (mediaPreview) URL.revokeObjectURL(mediaPreview);
     setMediaFile(null);
@@ -78,10 +122,11 @@ export const PostComposer: React.FC<PostComposerProps> = ({
     }
     setSubmitting(true);
     try {
-      await onSubmit({ content, mediaFile, encryptPost });
+      await onSubmit({ content, mediaFile, encryptPost, linkMetadata });
       setContent('');
       clearMedia();
       setEncryptPost(false);
+      setLinkMetadata(null);
       onCancelContext?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to publish post.');
@@ -127,9 +172,10 @@ export const PostComposer: React.FC<PostComposerProps> = ({
 
         <div className="flex-1 min-w-0">
           <textarea
+            ref={textareaRef}
             rows={3}
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={(e) => handleContentChange(e.target.value)}
             placeholder={
               placeholder ||
               (encryptPost
@@ -161,6 +207,21 @@ export const PostComposer: React.FC<PostComposerProps> = ({
               {mediaFile.type.startsWith('video/') && (
                 <video controls src={mediaPreview} className="w-full max-h-64 bg-black" />
               )}
+            </div>
+          )}
+
+          {linkMetadata && (
+            <div className="mt-2">
+              <LinkPreview
+                metadata={linkMetadata}
+                onRemove={() => setLinkMetadata(null)}
+              />
+            </div>
+          )}
+
+          {fetchingLink && (
+            <div className="mt-2 p-3 bg-slate-50 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Loading preview...</p>
             </div>
           )}
 
@@ -200,6 +261,15 @@ export const PostComposer: React.FC<PostComposerProps> = ({
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors"
               >
                 <Film className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowEmojiBoard(!showEmojiBoard)}
+                title="Add emoji"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Smile className="w-4 h-4" />
               </button>
 
               <button
@@ -265,6 +335,13 @@ export const PostComposer: React.FC<PostComposerProps> = ({
           </div>
         </div>
       </div>
+
+      {showEmojiBoard && (
+        <EmojiBoard
+          onEmojiSelect={handleEmojiSelect}
+          onClose={() => setShowEmojiBoard(false)}
+        />
+      )}
     </form>
   );
 };

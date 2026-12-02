@@ -72,6 +72,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  // Uploads stay temporary until profile metadata is saved; cancel/replacement removes them.
   const pendingUploadsRef = useRef<Set<string>>(new Set());
 
   const userPosts = posts.filter((p) => {
@@ -144,21 +145,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       });
       onProfileUpdated(savedProfile);
       setEditing(false);
+      // Remove replaced or abandoned files only after the new profile URLs are committed.
       const keptUrls = new Set([avatarUrl, bannerUrl].filter(Boolean));
-      const cleanupList: string[] = [];
-
+      const cleanupUrls = new Set([viewedUser.avatarUrl, viewedUser.bannerUrl].filter(Boolean));
+      for (const keptUrl of keptUrls) cleanupUrls.delete(keptUrl);
       for (const pendingUrl of pendingUploadsRef.current) {
-        if (!keptUrls.has(pendingUrl)) {
-          cleanupList.push(pendingUrl);
-        }
+        if (!keptUrls.has(pendingUrl)) cleanupUrls.add(pendingUrl);
       }
-
-      pendingUploadsRef.current.clear();
-
+      const cleanupList = Array.from(cleanupUrls);
       if (cleanupList.length > 0) {
         const cleanupResults = await Promise.allSettled(
           cleanupList.map(deleteRemoteMedia),
         );
+        cleanupResults.forEach((result, index) => {
+          if (result.status === 'fulfilled') pendingUploadsRef.current.delete(cleanupList[index]);
+        });
         if (cleanupResults.some((result) => result.status === 'rejected')) {
           setError(
             'Profile saved, but an unused image could not be removed from storage.',

@@ -9,6 +9,7 @@ import { database, now } from './database.ts';
 
 export const SESSION_COOKIE = 'kestrel_session';
 export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+// This work factor is intentionally expensive; each account gets a unique salt.
 const SCRYPT_OPTIONS = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 export interface AuthenticatedAccount {
@@ -59,6 +60,7 @@ export async function verifyCredentials(email: string, password: string): Promis
 export function createSession(accountUid: string): string {
   const token = randomBytes(32).toString('base64url');
   const issuedAt = now();
+  // Persist only a digest so a database read cannot be replayed as a session cookie.
   database
     .prepare('INSERT INTO sessions (token_hash, account_uid, expires_at, created_at) VALUES (?, ?, ?, ?)')
     .run(hashSessionToken(token), accountUid, issuedAt + SESSION_LIFETIME_MS, issuedAt);

@@ -11,6 +11,7 @@ import {
 import { decryptText, derivePersonalAesKey } from '../lib/crypto';
 import { MAX_POST_LENGTH, type PostItem, type Timestamp, type UserProfile } from '../types';
 import { MediaRenderer } from './MediaRenderer';
+import { LinkPreview } from './LinkPreview';
 
 interface PostCardProps {
   post: PostItem;
@@ -339,6 +340,12 @@ export const PostCard: React.FC<PostCardProps> = ({
                 mediaIv={post.mediaIv}
                 decryptionKey={personalKey}
               />
+
+              {post.linkMetadata && (
+                <div className="mt-3">
+                  <LinkPreview metadata={post.linkMetadata} />
+                </div>
+              )}
 
               {repostedPost && (
                 <button

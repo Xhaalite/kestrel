@@ -868,12 +868,13 @@ function KestrelApp() {
               <PostComposer
                 currentUser={currentUser}
                 vaultUnlocked={Boolean(privateKey)}
-                onSubmit={async ({ content, mediaFile, encryptPost }) => {
+                onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
                   await createPost({
                     author: currentUser,
                     content,
                     mediaFile,
                     encryptPost,
+                    linkMetadata,
                     privateKey,
                     allUsers,
                     onPushNotify: sendPushViaWs,
@@ -1532,12 +1533,13 @@ function KestrelApp() {
                 setReplyTarget(null);
                 setRepostTarget(null);
               }}
-              onSubmit={async ({ content, mediaFile, encryptPost }) => {
+              onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
                 await createPost({
                   author: currentUser,
                   content,
                   mediaFile,
                   encryptPost,
+                  linkMetadata,
                   privateKey,
                   parentPost: replyTarget,
                   repostOf: repostTarget,
@@ -1609,12 +1611,13 @@ function KestrelApp() {
                 vaultUnlocked={Boolean(privateKey)}
                 replyTo={threadPost}
                 placeholder={`Reply to @${threadPost.authorHandle}...`}
-                onSubmit={async ({ content, mediaFile, encryptPost }) => {
+                onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
                   await createPost({
                     author: currentUser,
                     content,
                     mediaFile,
                     encryptPost,
+                    linkMetadata,
                     privateKey,
                     parentPost: threadPost,
                     allUsers,

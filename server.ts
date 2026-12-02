@@ -56,6 +56,7 @@ function requestSession(req: Request): AuthenticatedAccount | null {
 }
 
 function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  // The account identity comes exclusively from the server-validated session cookie.
   const account = requestSession(req);
   if (!account) {
     res.status(401).json({ error: 'Authentication required.' });
@@ -83,6 +84,7 @@ function guardOrigin(req: Request, res: Response, next: NextFunction): void {
     return;
   }
   const expectedOrigin = process.env.APP_ORIGIN || `${req.secure ? 'https' : 'http'}://${req.get('host')}`;
+  // Same-origin checks complement SameSite cookies for state-changing requests.
   if (originUrl.origin !== expectedOrigin) {
     res.status(403).json({ error: 'Request origin is not allowed.' });
     return;
@@ -158,6 +160,16 @@ function getVault(uid: string): Record<string, unknown> | null {
 }
 
 function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
+  const linkMetadataStr = String(row.link_metadata || '');
+  let linkMetadata = null;
+  if (linkMetadataStr) {
+    try {
+      linkMetadata = JSON.parse(linkMetadataStr);
+    } catch {
+      linkMetadata = null;
+    }
+  }
+
   return {
     id: row.id,
     authorUid: row.author_uid,
@@ -170,6 +182,7 @@ function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
     visibility: row.visibility,
     hashtags: JSON.parse(String(row.hashtags)),
     mentions: JSON.parse(String(row.mentions)),
+    linkMetadata,
     mediaUrl: row.media_url,
     mediaType: row.media_type,
     mediaName: row.media_name,
@@ -237,6 +250,15 @@ function requireSafeId(value: unknown): string {
   return value;
 }
 
+function validateProfileMediaUrl(uid: string, url: string): void {
+  if (!url) return;
+  const prefix = `/api/media/${uid}/`;
+  const fileId = url.startsWith(prefix) ? url.slice(prefix.length) : '';
+  if (!SAFE_ID_RE.test(fileId) || fileId.endsWith('_meta')) {
+    throw new RequestValidationError('Profile images must be uploaded to this account first.');
+  }
+}
+
 function handleValidationError(res: Response, error: unknown): void {
   if (error instanceof RequestValidationError) {
     res.status(400).json({ error: error.message });
@@ -296,6 +318,7 @@ export function createApp() {
     ).map((row) => profileFromRow(row));
     const postRows = database
       .prepare(
+        // Private encrypted posts are visible only to their author.
         `SELECT * FROM posts
          WHERE visibility = 'public' OR author_uid = ?
          ORDER BY created_at DESC LIMIT 180`,
@@ -367,6 +390,8 @@ export function createApp() {
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
       const theme = body.theme === 'dark' || body.theme === 'system' ? body.theme : 'light';
       if (!/^[a-z0-9_]{3,30}$/.test(handle)) throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
+      const avatarUrl = readString(body.avatarUrl ?? '', 500, 'Avatar URL');
+      validateProfileMediaUrl(uid, avatarUrl);
       const timestamp = now();
       withTransaction(() => {
         database
@@ -375,7 +400,7 @@ export function createApp() {
               (uid, handle, display_name, avatar_url, public_key_jwk, key_fingerprint, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(uid, handle, displayName, readString(body.avatarUrl ?? '', 500, 'Avatar URL'), publicKeyJwk, keyFingerprint, timestamp, timestamp);
+          .run(uid, handle, displayName, avatarUrl, publicKeyJwk, keyFingerprint, timestamp, timestamp);
         database
           .prepare(
             `INSERT INTO vaults
@@ -404,6 +429,8 @@ export function createApp() {
       const bio = readString(body.bio, 160, 'Bio');
       const avatarUrl = readString(body.avatarUrl, 500, 'Avatar URL');
       const bannerUrl = readString(body.bannerUrl, 500, 'Banner URL');
+      validateProfileMediaUrl(uid, avatarUrl);
+      validateProfileMediaUrl(uid, bannerUrl);
       const isDiscoverable = readBoolean(body.isDiscoverable, 'Discoverability');
       if (!/^[a-z0-9_]{3,30}$/.test(handle)) throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
       const result = database
@@ -526,14 +553,15 @@ export function createApp() {
         database.prepare(
           `INSERT INTO posts
             (id, author_uid, author_handle, author_name, author_avatar, content, encryption_iv, is_encrypted,
-             visibility, hashtags, mentions, media_url, media_type, media_name, media_iv, parent_post_id,
+             visibility, hashtags, mentions, link_metadata, media_url, media_type, media_name, media_iv, parent_post_id,
              repost_of_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id, uid, author.handle, author.display_name, author.avatar_url, content,
           readString(body.encryptionIv ?? '', 256, 'Encryption IV'), Number(isEncrypted),
           isEncrypted ? 'private' : 'public', JSON.stringify(isEncrypted ? [] : hashtags),
-          JSON.stringify(isEncrypted ? [] : mentions), readString(body.mediaUrl ?? '', 1000, 'Media URL'),
+          JSON.stringify(isEncrypted ? [] : mentions), readString(body.linkMetadata ?? '', 2000, 'Link metadata'),
+          readString(body.mediaUrl ?? '', 1000, 'Media URL'),
           mediaType, readString(body.mediaName ?? '', 120, 'Media name'),
           readString(body.mediaIv ?? '', 256, 'Media IV'), parentPostId, repostOfId, timestamp, timestamp,
         );
@@ -921,6 +949,69 @@ export function createApp() {
   app.delete('/api/account-media', requireAuth, (req: AuthenticatedRequest, res) => {
     fs.rmSync(getUserMediaDir(req.account!.uid), { recursive: true, force: true });
     res.json({ purged: true });
+  });
+
+  app.post('/api/link-metadata', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = requireObjectBody(req, res);
+    if (!body) return;
+
+    try {
+      const url = readString(body.url ?? '', 2048, 'URL');
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        throw new RequestValidationError('URL must start with http:// or https://');
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        throw new RequestValidationError('Invalid URL format');
+      }
+
+      const allowedHosts = ['localhost', '127.0.0.1'];
+      if (!process.env.ALLOW_LOCAL_METADATA_FETCH && 
+          (allowedHosts.includes(parsedUrl.hostname) || parsedUrl.hostname.endsWith('.local'))) {
+        throw new RequestValidationError('Local URLs are not allowed');
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; Kestrel/1.0; +https://github.com/xhaalite/kestrel)',
+        },
+        redirect: 'follow',
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        throw new RequestValidationError('Failed to fetch URL');
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/html')) {
+        throw new RequestValidationError('URL must point to an HTML page');
+      }
+
+      const html = await response.text();
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i) ||
+                        html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
+      const imageMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i) ||
+                        html.match(/<meta\s+name=["']image["']\s+content=["']([^"']+)["']/i);
+
+      res.json({
+        url,
+        title: titleMatch?.[1]?.slice(0, 200) || parsedUrl.hostname,
+        description: descMatch?.[1]?.slice(0, 300) || '',
+        image: imageMatch?.[1]?.slice(0, 2048) || '',
+      });
+    } catch (error) {
+      handleValidationError(res, error);
+    }
   });
 
   return app;

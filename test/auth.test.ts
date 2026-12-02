@@ -80,14 +80,22 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 async function register(email: string): Promise<{ cookie: string; uid: string }> {
-  const response = await request('/api/auth/register', {
-    method: 'POST',
-    body: { email, password: `Test-passphrase-${randomUUID()}-Long` },
-  });
+  const previousEnvironment = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  let response: Response;
+  try {
+    response = await request('/api/auth/register', {
+      method: 'POST',
+      body: { email, password: `Test-passphrase-${randomUUID()}-Long` },
+    });
+  } finally {
+    process.env.NODE_ENV = previousEnvironment;
+  }
   assert.equal(response.status, 201);
   const cookie = response.headers.get('set-cookie');
   assert.ok(cookie?.includes('HttpOnly'));
   assert.ok(cookie?.includes('SameSite=Lax'));
+  assert.ok(cookie?.includes('Secure'));
   const sessionCookie = cookie?.split(';', 1)[0];
   assert.ok(sessionCookie);
   const body = await json<{ user: { uid: string; email: string } }>(response);
@@ -116,6 +124,7 @@ async function createProfile(cookie: string, handle: string): Promise<void> {
 test('email/password sessions enforce access boundaries across social data', async () => {
   assert.equal((await request('/api/health')).status, 200);
   assert.equal((await request('/api/state')).status, 401);
+  assert.equal((await request('/api/vault')).status, 401);
   assert.equal((await request('/api/auth/register', { method: 'POST', body: {} })).status, 400);
   assert.equal(
     (await request('/api/auth/register', {
@@ -126,6 +135,12 @@ test('email/password sessions enforce access boundaries across social data', asy
   );
 
   const alice = await register('Alice@example.test');
+  const storedSession = database.prepare('SELECT token_hash FROM sessions WHERE account_uid = ?').get(alice.uid) as
+    | { token_hash: string }
+    | undefined;
+  assert.ok(storedSession);
+  assert.match(storedSession.token_hash, /^[a-f0-9]{64}$/);
+  assert.notEqual(storedSession.token_hash, alice.cookie.split('=')[1]);
   const aliceState = await request('/api/state', { cookie: alice.cookie });
   assert.equal((await json<{ profile: null }>(aliceState)).profile, null);
 
@@ -170,6 +185,21 @@ test('email/password sessions enforce access boundaries across social data', asy
   assert.equal(profileMedia.profile.bio, 'A story-world builder.');
   assert.equal(profileMedia.profile.avatarUrl, avatar);
   assert.equal(profileMedia.profile.bannerUrl, banner);
+  assert.equal(
+    (await request('/api/account/profile', {
+      method: 'PUT',
+      cookie: alice.cookie,
+      body: {
+        displayName: 'Alice',
+        handle: 'alice',
+        bio: 'A story-world builder.',
+        avatarUrl: 'https://attacker.example/avatar.png',
+        bannerUrl: banner,
+        isDiscoverable: true,
+      },
+    })).status,
+    400,
+  );
 
   const imageResponse = await request(avatar, { cookie: alice.cookie });
   assert.equal(imageResponse.status, 200);
@@ -209,6 +239,14 @@ test('email/password sessions enforce access boundaries across social data', asy
   });
   assert.equal(privatePost.status, 201);
   const { id: privatePostId } = await json<{ id: string }>(privatePost);
+  assert.equal(
+    (await request(`/api/posts/${privatePostId}`, {
+      method: 'PUT',
+      cookie: alice.cookie,
+      body: { content: 'plaintext replacement', isEncrypted: false },
+    })).status,
+    400,
+  );
 
   const bob = await register('bob@example.test');
   await createProfile(bob.cookie, 'bob');
@@ -245,6 +283,12 @@ test('email/password sessions enforce access boundaries across social data', asy
     200,
   );
 
+  const oversizedMessage = await request(`/api/conversations/${bob.uid}/messages`, {
+    method: 'POST',
+    cookie: alice.cookie,
+    body: { ciphertext: 'x'.repeat(8193), iv: '123456789012' },
+  });
+  assert.equal(oversizedMessage.status, 400);
   const messageResponse = await request(`/api/conversations/${bob.uid}/messages`, {
     method: 'POST',
     cookie: alice.cookie,
@@ -279,6 +323,26 @@ test('email/password sessions enforce access boundaries across social data', asy
     })).status,
     200,
   );
+  assert.equal(
+    (database.prepare('SELECT is_read FROM notifications WHERE id = ?').get(notificationRows[0].id) as { is_read: number }).is_read,
+    0,
+  );
+
+  for (let attempt = 0; attempt < 7; attempt += 1) {
+    await request('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'unknown@example.test', password: 'valid-length-test-password' },
+    });
+  }
+  assert.equal(
+    (await request('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'unknown@example.test', password: 'valid-length-test-password' },
+    })).status,
+    429,
+  );
+  assert.equal((await request('/api/account-media', { method: 'DELETE', cookie: alice.cookie })).status, 200);
+  assert.equal((await request(avatar)).status, 404);
   assert.equal((await request('/api/auth/logout', { method: 'POST', cookie: alice.cookie })).status, 204);
   assert.equal((await request('/api/state', { cookie: alice.cookie })).status, 401);
 

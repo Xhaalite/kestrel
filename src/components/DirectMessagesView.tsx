@@ -5,6 +5,7 @@ import {
   Paperclip,
   Send,
   ShieldCheck,
+  Smile,
   Trash2,
   UserPlus,
   X,
@@ -23,6 +24,7 @@ import type {
   NotificationType,
   UserProfile,
 } from '../types';
+import { EmojiBoard } from './EmojiBoard';
 import { MediaRenderer } from './MediaRenderer';
 import { formatRelativeTime } from './PostCard';
 
@@ -64,8 +66,11 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showNewPicker, setShowNewPicker] = useState(false);
+  const [showEmojiBoard, setShowEmojiBoard] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<HTMLInputElement>(null);
+  const draftSelectionRef = useRef({ start: 0, end: 0 });
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -73,6 +78,10 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
       setSelectedPeerUid(initialPeerUid);
     }
   }, [initialPeerUid]);
+
+  useEffect(() => {
+    setShowEmojiBoard(false);
+  }, [selectedPeerUid]);
 
   const usersByUid = useMemo(() => {
     const map = new Map<string, UserProfile>();
@@ -145,6 +154,16 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     if (selectedPeerUid && activeConvId) {
       onSendTyping(selectedPeerUid, activeConvId, val.length > 0);
     }
+  };
+
+  const handleEmojiSelect = (emoji: string) => {
+    const { start, end } = draftSelectionRef.current;
+    handleDraftChange(draft.slice(0, start) + emoji + draft.slice(end));
+    setShowEmojiBoard(false);
+    requestAnimationFrame(() => {
+      draftRef.current?.focus();
+      draftRef.current?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
   };
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -488,7 +507,24 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 >
                   <Paperclip className="w-4 h-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = draftRef.current;
+                    draftSelectionRef.current = {
+                      start: input?.selectionStart ?? draft.length,
+                      end: input?.selectionEnd ?? draft.length,
+                    };
+                    setShowEmojiBoard(true);
+                  }}
+                  aria-label="Add emoji"
+                  title="Add emoji"
+                  className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
                 <input
+                  ref={draftRef}
                   type="text"
                   value={draft}
                   onChange={(e) => handleDraftChange(e.target.value)}
@@ -505,6 +541,15 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 </button>
               </div>
             </form>
+            {showEmojiBoard && (
+              <EmojiBoard
+                onEmojiSelect={handleEmojiSelect}
+                onClose={() => {
+                  setShowEmojiBoard(false);
+                  draftRef.current?.focus();
+                }}
+              />
+            )}
           </>
         )}
       </div>

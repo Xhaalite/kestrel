@@ -159,6 +159,7 @@ export async function createPost(params: {
   content: string;
   mediaFile: File | null;
   encryptPost: boolean;
+  linkMetadata: LinkMetadata | null;
   privateKey: CryptoKey | null;
   parentPost?: PostItem | null;
   repostOf?: PostItem | null;
@@ -202,6 +203,7 @@ export async function createPost(params: {
     isEncrypted: params.encryptPost,
     hashtags,
     mentions,
+    linkMetadata: params.encryptPost || !params.linkMetadata ? '' : JSON.stringify(params.linkMetadata),
     mediaUrl,
     mediaType,
     mediaName,

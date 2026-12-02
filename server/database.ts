@@ -7,6 +7,7 @@ fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 
 export const database = new DatabaseSync(databasePath);
 
+// Foreign keys make account deletion cascade through private and public social data.
 database.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA journal_mode = WAL;
@@ -68,6 +69,7 @@ database.exec(`
     visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
     hashtags TEXT NOT NULL DEFAULT '[]',
     mentions TEXT NOT NULL DEFAULT '[]',
+    link_metadata TEXT NOT NULL DEFAULT '',
     media_url TEXT NOT NULL DEFAULT '',
     media_type TEXT NOT NULL DEFAULT 'none',
     media_name TEXT NOT NULL DEFAULT '',
@@ -149,6 +151,7 @@ database.exec(`
 `);
 
 export function withTransaction<T>(operation: () => T): T {
+  // IMMEDIATE reserves the write lock before multi-table counter updates begin.
   database.exec('BEGIN IMMEDIATE');
   try {
     const result = operation();
