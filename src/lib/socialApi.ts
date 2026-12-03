@@ -19,6 +19,7 @@ import {
   type AppNotification,
   type ConversationThread,
   type DirectMessage,
+  type LinkMetadata,
   type MediaType,
   type NotificationType,
   type PostItem,

@@ -224,13 +224,43 @@ test('email/password sessions enforce access boundaries across social data', asy
   });
   assert.equal(oversizedPost.status, 400);
 
+  for (const metadata of [
+    { url: 'javascript:alert(1)', title: 'test', description: '', image: '' },
+    { url: 'https://example.com', title: 'test', description: '', image: 'data:text/html,test' },
+    { url: 'https://example.com', title: {}, description: '', image: '' },
+  ]) {
+    assert.equal((await request('/api/posts', {
+      method: 'POST',
+      cookie: alice.cookie,
+      body: { content: 'preview', isEncrypted: false, linkMetadata: JSON.stringify(metadata) },
+    })).status, 400);
+  }
+  for (const url of [
+    'http://127.0.0.2/', 'http://2130706433/', 'http://10.0.0.1/',
+    'http://169.254.169.254/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/',
+  ]) {
+    assert.equal((await request('/api/link-metadata', {
+      method: 'POST', cookie: alice.cookie, body: { url },
+    })).status, 400, url);
+  }
+
   const publicPost = await request('/api/posts', {
     method: 'POST',
     cookie: alice.cookie,
-    body: { content: 'Hello #Kestrel', isEncrypted: false, hashtags: ['forged'], mentions: ['forged'] },
+    body: {
+      content: 'Hello #Kestrel', isEncrypted: false, hashtags: ['forged'], mentions: ['forged'],
+      linkMetadata: JSON.stringify({ url: 'https://example.com/', title: 'Example', description: '', image: '' }),
+    },
   });
   assert.equal(publicPost.status, 201);
   const { id: publicPostId } = await json<{ id: string }>(publicPost);
+  const stateWithPreview = await json<{ posts: { id: string; linkMetadata: { url: string } | null }[] }>(
+    await request('/api/state', { cookie: alice.cookie }),
+  );
+  assert.equal(stateWithPreview.posts.find((post) => post.id === publicPostId)?.linkMetadata?.url, 'https://example.com/');
+  database.prepare('UPDATE posts SET link_metadata = ? WHERE id = ?').run(
+    JSON.stringify({ url: 'javascript:alert(1)', title: 'test', description: '', image: '' }), publicPostId,
+  );
 
   const privatePost = await request('/api/posts', {
     method: 'POST',
@@ -251,10 +281,11 @@ test('email/password sessions enforce access boundaries across social data', asy
   const bob = await register('bob@example.test');
   await createProfile(bob.cookie, 'bob');
   const bobState = await json<{
-    posts: { id: string; hashtags: string[] }[];
+    posts: { id: string; hashtags: string[]; linkMetadata: unknown }[];
     notifications: { type: string }[];
   }>(await request('/api/state', { cookie: bob.cookie }));
   assert.ok(bobState.posts.some((post) => post.id === publicPostId && post.hashtags.includes('kestrel')));
+  assert.equal(bobState.posts.find((post) => post.id === publicPostId)?.linkMetadata, null);
   assert.ok(!bobState.posts.some((post) => post.id === privatePostId));
   assert.ok(!bobState.posts.some((post) => post.hashtags.includes('forged')));
 

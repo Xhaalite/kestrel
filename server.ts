@@ -11,6 +11,7 @@ import {
   type AuthenticatedAccount,
 } from './server/auth.ts';
 import { database, now, withTransaction } from './server/database.ts';
+import { fetchLinkPage, LinkFetchError, parseHttpUrl } from './server/linkMetadata.ts';
 import authRoutes from './server/routes/authRoutes.ts';
 
 interface AuthenticatedRequest extends Request {
@@ -114,6 +115,29 @@ function readBoolean(value: unknown, field: string): boolean {
   return value;
 }
 
+function readLinkMetadata(value: unknown): string {
+  const raw = readString(value, 2000, 'Link metadata');
+  if (!raw) return '';
+  let metadata: unknown;
+  try {
+    metadata = JSON.parse(raw);
+  } catch {
+    throw new RequestValidationError('Link metadata is invalid.');
+  }
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    throw new RequestValidationError('Link metadata is invalid.');
+  }
+  const fields = metadata as Record<string, unknown>;
+  const url = readString(fields.url, 2048, 'Link URL', true);
+  const title = readString(fields.title, 200, 'Link title');
+  const description = readString(fields.description, 300, 'Link description');
+  const image = readString(fields.image, 2048, 'Link image');
+  if (!parseHttpUrl(url) || (image && !parseHttpUrl(image))) {
+    throw new RequestValidationError('Link metadata URLs must use HTTP or HTTPS.');
+  }
+  return JSON.stringify({ url, title, description, image });
+}
+
 function profileFromRow(row: Record<string, unknown> | undefined): Record<string, unknown> | null {
   if (!row) return null;
   return {
@@ -164,9 +188,10 @@ function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
   let linkMetadata = null;
   if (linkMetadataStr) {
     try {
-      linkMetadata = JSON.parse(linkMetadataStr);
-    } catch {
-      linkMetadata = null;
+      linkMetadata = JSON.parse(readLinkMetadata(linkMetadataStr));
+    } catch (error) {
+      if (!(error instanceof RequestValidationError)) throw error;
+      console.warn('Ignoring invalid stored link metadata.');
     }
   }
 
@@ -560,7 +585,7 @@ export function createApp() {
           id, uid, author.handle, author.display_name, author.avatar_url, content,
           readString(body.encryptionIv ?? '', 256, 'Encryption IV'), Number(isEncrypted),
           isEncrypted ? 'private' : 'public', JSON.stringify(isEncrypted ? [] : hashtags),
-          JSON.stringify(isEncrypted ? [] : mentions), readString(body.linkMetadata ?? '', 2000, 'Link metadata'),
+          JSON.stringify(isEncrypted ? [] : mentions), readLinkMetadata(body.linkMetadata ?? ''),
           readString(body.mediaUrl ?? '', 1000, 'Media URL'),
           mediaType, readString(body.mediaName ?? '', 120, 'Media name'),
           readString(body.mediaIv ?? '', 256, 'Media IV'), parentPostId, repostOfId, timestamp, timestamp,
@@ -956,61 +981,34 @@ export function createApp() {
     if (!body) return;
 
     try {
-      const url = readString(body.url ?? '', 2048, 'URL');
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        throw new RequestValidationError('URL must start with http:// or https://');
-      }
-
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(url);
-      } catch {
-        throw new RequestValidationError('Invalid URL format');
-      }
-
-      const allowedHosts = ['localhost', '127.0.0.1'];
-      if (!process.env.ALLOW_LOCAL_METADATA_FETCH && 
-          (allowedHosts.includes(parsedUrl.hostname) || parsedUrl.hostname.endsWith('.local'))) {
-        throw new RequestValidationError('Local URLs are not allowed');
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; Kestrel/1.0; +https://github.com/xhaalite/kestrel)',
-        },
-        redirect: 'follow',
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new RequestValidationError('Failed to fetch URL');
-      }
-
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('text/html')) {
-        throw new RequestValidationError('URL must point to an HTML page');
-      }
-
-      const html = await response.text();
+      const url = readString(body.url ?? '', 2048, 'URL', true);
+      const parsedUrl = parseHttpUrl(url);
+      if (!parsedUrl) throw new RequestValidationError('URL must use HTTP or HTTPS.');
+      const page = await fetchLinkPage(parsedUrl);
+      const html = page.html;
       const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
       const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i) ||
                         html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
       const imageMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i) ||
                         html.match(/<meta\s+name=["']image["']\s+content=["']([^"']+)["']/i);
 
+      let image = '';
+      if (imageMatch?.[1]) {
+        try {
+          image = parseHttpUrl(new URL(imageMatch[1], page.url).href)?.href.slice(0, 2048) || '';
+        } catch {
+          image = '';
+        }
+      }
       res.json({
         url,
         title: titleMatch?.[1]?.slice(0, 200) || parsedUrl.hostname,
         description: descMatch?.[1]?.slice(0, 300) || '',
-        image: imageMatch?.[1]?.slice(0, 2048) || '',
+        image,
       });
     } catch (error) {
-      handleValidationError(res, error);
+      if (error instanceof LinkFetchError) res.status(400).json({ error: error.message });
+      else handleValidationError(res, error);
     }
   });
 

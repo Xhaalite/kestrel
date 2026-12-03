@@ -19,10 +19,11 @@ Kestrel uses a same-origin Express API and SQLite rather than Firebase. Route ha
 - Profile/post authorship, follow edges, counters, and notification actors are derived or checked server-side.
 - SQLite constraints enforce unique emails/handles, account relationships, nonnegative counters, no self-follows, and valid boolean states.
 - Plaintext posts are limited to 280 characters; encrypted post payloads to 1200; encrypted messages to 8192; media upload size and MIME type are allow-listed.
+- Link preview URLs use HTTP(S) only. Preview fetches reject non-public DNS results, pin connections to the validated address, and revalidate each redirect; response size and total fetch time are limited. Stored metadata is validated again when read so old unsafe previews are not rendered.
 - SQL values are always bound parameters. User-controlled values are not interpolated into SQL identifiers or statements.
 
 ## Automated regression checks
 
-`npm test` starts the API against a temporary SQLite database and exercises registration validation, duplicate accounts, generic login errors, secure session use, origin rejection, account/profile registration, post limits and privacy, server-derived hashtags, self-follow rejection, conversation membership, sender-only message deletion, notification privacy, logout, and account-purge cascading.
+`npm test` starts the API against a temporary SQLite database and exercises registration validation, duplicate accounts, generic login errors, secure session use, origin rejection, account/profile registration, post limits and privacy, link preview safety, server-derived hashtags, self-follow rejection, conversation membership, sender-only message deletion, notification privacy, logout, and account-purge cascading.
 
 See `README.md` for local setup, data storage, backups, and the supported single-instance deployment model.

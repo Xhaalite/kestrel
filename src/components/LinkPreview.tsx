@@ -8,13 +8,28 @@ interface LinkPreviewProps {
 }
 
 export const LinkPreview: React.FC<LinkPreviewProps> = ({ metadata, onRemove }) => {
-  const domain = new URL(metadata.url).hostname;
+  if (typeof metadata.url !== 'string' || typeof metadata.title !== 'string' ||
+      typeof metadata.description !== 'string' || typeof metadata.image !== 'string') return null;
+  let link: URL;
+  try {
+    link = new URL(metadata.url);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(link.protocol) || link.username || link.password) return null;
+  let image = '';
+  try {
+    const imageUrl = new URL(metadata.image);
+    if (['http:', 'https:'].includes(imageUrl.protocol) && !imageUrl.username && !imageUrl.password) image = imageUrl.href;
+  } catch {
+    image = '';
+  }
 
   return (
     <div className="border border-slate-300 dark:border-slate-600 rounded-lg overflow-hidden hover:border-slate-400 dark:hover:border-slate-500 transition-colors">
-      {metadata.image && (
+      {image && (
         <img
-          src={metadata.image}
+          src={image}
           alt={metadata.title}
           className="w-full h-40 object-cover"
           onError={(e) => {
@@ -38,12 +53,12 @@ export const LinkPreview: React.FC<LinkPreviewProps> = ({ metadata, onRemove }) 
 
         <div className="flex items-center justify-between">
           <a
-            href={metadata.url}
+            href={link.href}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
           >
-            {domain}
+            {link.hostname}
           </a>
 
           {onRemove && (
