@@ -1686,7 +1686,7 @@ function KestrelApp() {
                   onDeletePost={async (p) => {
                     await deletePostItem(p, currentUser);
                   }}
-                  onOpenQuotedPost={handleOpenQuotedPost}
+                  onOpenQuotedPost={handleOpenQuotedPost} // Handle opening quoted posts in the thread view
                 />
               ))}
             </div>
