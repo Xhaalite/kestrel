@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileAudio, ImageOff, Lock } from 'lucide-react';
+import { Download, FileAudio, ImageOff, Lock } from 'lucide-react';
 import { fetchAndDecryptMediaUrl } from '../lib/media';
 import type { MediaType } from '../types';
 
@@ -9,6 +9,7 @@ interface MediaRendererProps {
   mediaName: string;
   mediaIv: string;
   decryptionKey: CryptoKey | null;
+  allowImageDownload?: boolean;
 }
 
 export const MediaRenderer: React.FC<MediaRendererProps> = ({
@@ -17,6 +18,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({
   mediaName,
   mediaIv,
   decryptionKey,
+  allowImageDownload = false,
 }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string>(mediaIv ? '' : mediaUrl);
   const [error, setError] = useState(false);
@@ -93,13 +95,31 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({
   if (mediaType === 'image') {
     return (
       <div className="mt-3 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
-        <img
-          src={resolvedUrl}
-          alt={mediaName || 'Attached image'}
-          referrerPolicy="no-referrer"
-          onError={() => setError(true)}
-          className="w-full max-h-[420px] object-cover"
-        />
+        <a
+          href={resolvedUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`View ${mediaName || 'attached image'} in full size`}
+          className="block"
+        >
+          <img
+            src={resolvedUrl}
+            alt={mediaName || 'Attached image'}
+            referrerPolicy="no-referrer"
+            onError={() => setError(true)}
+            className={`w-full max-h-[420px] ${allowImageDownload ? 'object-contain' : 'object-cover'}`}
+          />
+        </a>
+        {allowImageDownload && (
+          <a
+            href={resolvedUrl}
+            download={mediaName || 'image'}
+            className="flex items-center justify-center gap-1.5 border-t border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-slate-200 dark:text-blue-300 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download image
+          </a>
+        )}
       </div>
     );
   }

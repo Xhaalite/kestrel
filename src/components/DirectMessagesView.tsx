@@ -71,6 +71,8 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const fileRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLInputElement>(null);
   const draftSelectionRef = useRef({ start: 0, end: 0 });
+  const messagesRef = useRef<{ convId: string; ids: string[] } | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const decryptedCacheRef = useRef(
     new Map<string, { fingerprint: string; item: DecryptedMessageItem }>(),
@@ -137,9 +139,26 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
           }),
         );
         if (!active) return;
+        const messageIds = items.map(({ raw }) => raw.id);
+        const previous = messagesRef.current;
+        const isNewConversation = previous?.convId !== activeConvId;
+        const hasNewMessages =
+          !isNewConversation &&
+          messageIds.some((id) => !previous.ids.includes(id));
+        const container = messagesContainerRef.current;
+        const isNearBottom = container
+          ? container.scrollHeight - container.scrollTop - container.clientHeight <= 100
+          : true;
+        messagesRef.current = { convId: activeConvId, ids: messageIds };
         setMessages(items);
         setError(null);
-        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+        if (isNewConversation || (hasNewMessages && isNearBottom)) {
+          requestAnimationFrame(() => {
+            bottomRef.current?.scrollIntoView({
+              behavior: isNewConversation ? 'auto' : 'smooth',
+            });
+          });
+        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load messages.');
       }
@@ -414,7 +433,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
               {messages.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">
                   End-to-end encrypted channel established with @{selectedPeer.handle}. Say hello.
@@ -441,6 +460,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                           mediaName={raw.mediaName}
                           mediaIv={raw.mediaIv}
                           decryptionKey={decryptionKey}
+                          allowImageDownload
                         />
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
