@@ -1,4 +1,4 @@
-// End-to-End Encryption engine using Web Crypto API (ECDH P-256 + AES-GCM-256 + PBKDF2)
+// Legacy P-256 ECDH support for decrypting payloads created before hybrid rekey.
 
 const IDB_NAME = 'kestrel_e2ee_keystore';
 const IDB_STORE = 'keys';
@@ -225,7 +225,7 @@ function openKeyDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveLocalPrivateKey(uid: string, privateKey: CryptoKey): Promise<void> {
+export async function saveLocalPrivateKey(uid: string, privateKey: unknown): Promise<void> {
   try {
     const db = await openKeyDb();
     await new Promise<void>((resolve, reject) => {
@@ -239,13 +239,13 @@ export async function saveLocalPrivateKey(uid: string, privateKey: CryptoKey): P
   }
 }
 
-export async function loadLocalPrivateKey(uid: string): Promise<CryptoKey | null> {
+export async function loadLocalPrivateKey(uid: string): Promise<unknown | null> {
   try {
     const db = await openKeyDb();
-    return await new Promise<CryptoKey | null>((resolve, reject) => {
+    return await new Promise<unknown | null>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).get(uid);
-      req.onsuccess = () => resolve((req.result as CryptoKey | undefined) || null);
+      req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => reject(req.error);
     });
   } catch {

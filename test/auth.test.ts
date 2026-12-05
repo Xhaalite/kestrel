@@ -320,10 +320,19 @@ test('email/password sessions enforce access boundaries across social data', asy
     body: { ciphertext: 'x'.repeat(8193), iv: '123456789012' },
   });
   assert.equal(oversizedMessage.status, 400);
+  const hybridEnvelope = JSON.stringify({
+    version: 2,
+    iv: 'abcdefghijklmnop',
+    recipients: {
+      [alice.uid]: { keyId: 'alice-key', capsule: 'x'.repeat(1494), salt: 'x'.repeat(24), iv: 'x'.repeat(16), wrappedKey: 'x'.repeat(64) },
+      [bob.uid]: { keyId: 'bob-key', capsule: 'x'.repeat(1494), salt: 'x'.repeat(24), iv: 'x'.repeat(16), wrappedKey: 'x'.repeat(64) },
+    },
+  });
+  assert.ok(hybridEnvelope.length > 3000);
   const messageResponse = await request(`/api/conversations/${bob.uid}/messages`, {
     method: 'POST',
     cookie: alice.cookie,
-    body: { ciphertext: 'encrypted message', iv: '123456789012' },
+    body: { ciphertext: 'encrypted message', iv: hybridEnvelope },
   });
   assert.equal(messageResponse.status, 201);
   const { convId, id: messageId } = await json<{ convId: string; id: string }>(messageResponse);
@@ -331,7 +340,10 @@ test('email/password sessions enforce access boundaries across social data', asy
   const charlie = await register('charlie@example.test');
   await createProfile(charlie.cookie, 'charlie');
   assert.equal((await request(`/api/conversations/${convId}/messages`, { cookie: charlie.cookie })).status, 404);
-  assert.equal((await request(`/api/conversations/${convId}/messages`, { cookie: bob.cookie })).status, 200);
+  const bobMessages = await json<{ messages: { iv: string }[] }>(
+    await request(`/api/conversations/${convId}/messages`, { cookie: bob.cookie }),
+  );
+  assert.equal(bobMessages.messages[0].iv, hybridEnvelope);
   assert.equal(
     (await request(`/api/conversations/${convId}/messages/${messageId}`, {
       method: 'DELETE',

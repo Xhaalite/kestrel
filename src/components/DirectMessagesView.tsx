@@ -10,7 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { decryptText, deriveSharedAesKey } from '../lib/crypto';
+import { decryptEncryptedPayload, type IdentityPrivateKey } from '../lib/hybridCrypto';
 import { validateMediaFile } from '../lib/media';
 import {
   deleteDirectMessage,
@@ -30,7 +30,7 @@ import { formatRelativeTime } from './PostCard';
 
 interface DirectMessagesViewProps {
   currentUser: UserProfile;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   allUsers: UserProfile[];
   conversations: ConversationThread[];
   initialPeerUid?: string | null;
@@ -44,6 +44,7 @@ interface DirectMessagesViewProps {
 interface DecryptedMessageItem {
   raw: DirectMessage;
   plaintext: string;
+  decryptionKey: CryptoKey | null;
 }
 
 export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
@@ -60,7 +61,6 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
 }) => {
   const [selectedPeerUid, setSelectedPeerUid] = useState<string | null>(initialPeerUid || null);
   const [messages, setMessages] = useState<DecryptedMessageItem[]>([]);
-  const [sharedKey, setSharedKey] = useState<CryptoKey | null>(null);
   const [draft, setDraft] = useState('');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
@@ -72,6 +72,9 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const draftRef = useRef<HTMLInputElement>(null);
   const draftSelectionRef = useRef({ start: 0, end: 0 });
   const bottomRef = useRef<HTMLDivElement>(null);
+  const decryptedCacheRef = useRef(
+    new Map<string, { fingerprint: string; item: DecryptedMessageItem }>(),
+  );
 
   useEffect(() => {
     if (initialPeerUid) {
@@ -93,28 +96,13 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const activeConvId = selectedPeerUid ? formatConversationId(currentUser.uid, selectedPeerUid) : null;
   const activeConv = conversations.find((c) => c.id === activeConvId) || null;
 
-  // Derive ECDH shared AES-GCM-256 key when peer changes
   useEffect(() => {
-    if (!privateKey || !selectedPeer?.publicKeyJwk) {
-      setSharedKey(null);
-      return;
-    }
-    let cancelled = false;
-    deriveSharedAesKey(privateKey, selectedPeer.publicKeyJwk)
-      .then((key) => {
-        if (!cancelled) setSharedKey(key);
-      })
-      .catch(() => {
-        if (!cancelled) setSharedKey(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [privateKey, selectedPeer?.publicKeyJwk]);
+    decryptedCacheRef.current.clear();
+  }, [activeConvId, privateKey]);
 
   // Poll the authenticated messages endpoint while this conversation is open.
   useEffect(() => {
-    if (!activeConvId || !sharedKey) {
+    if (!activeConvId || !privateKey || !selectedPeer) {
       setMessages([]);
       return;
     }
@@ -124,13 +112,28 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
         const source = await fetchConversationMessages(activeConvId);
         const items = await Promise.all(
           source.map(async (raw) => {
+            const fingerprint = `${raw.ciphertext}:${raw.iv}`;
+            const cached = decryptedCacheRef.current.get(raw.id);
+            if (cached?.fingerprint === fingerprint) return cached.item;
             let plaintext = '[Unable to decrypt]';
+            let decryptionKey: CryptoKey | null = null;
+            const peer = raw.senderUid === currentUser.uid ? selectedPeer : currentUser;
             try {
-              plaintext = await decryptText(sharedKey, raw.ciphertext, raw.iv);
+              const decrypted = await decryptEncryptedPayload(
+                privateKey,
+                currentUser.uid,
+                peer.publicKeyJwk,
+                raw.ciphertext,
+                raw.iv,
+              );
+              plaintext = decrypted.plaintext;
+              decryptionKey = decrypted.key;
             } catch {
               plaintext = '[Encrypted with another key]';
             }
-            return { raw, plaintext };
+            const item = { raw, plaintext, decryptionKey };
+            decryptedCacheRef.current.set(raw.id, { fingerprint, item });
+            return item;
           }),
         );
         if (!active) return;
@@ -147,7 +150,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
       active = false;
       clearInterval(timer);
     };
-  }, [activeConvId, sharedKey]);
+  }, [activeConvId, currentUser, privateKey, selectedPeer]);
 
   const handleDraftChange = (val: string) => {
     setDraft(val);
@@ -384,7 +387,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
               Select a conversation or start a new encrypted chat
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-              Every message and media file is encrypted using your ECDH P-256 shared secret.
+              Every message and media file uses an ML-KEM-768 + X25519 hybrid key envelope.
             </p>
           </div>
         ) : (
@@ -417,7 +420,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                   End-to-end encrypted channel established with @{selectedPeer.handle}. Say hello.
                 </div>
               ) : (
-                messages.map(({ raw, plaintext }) => {
+                messages.map(({ raw, plaintext, decryptionKey }) => {
                   const mine = raw.senderUid === currentUser.uid;
                   return (
                     <div
@@ -437,7 +440,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                           mediaType={raw.mediaType}
                           mediaName={raw.mediaName}
                           mediaIv={raw.mediaIv}
-                          decryptionKey={sharedKey}
+                          decryptionKey={decryptionKey}
                         />
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">

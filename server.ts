@@ -408,9 +408,9 @@ export function createApp() {
     try {
       const handle = readString(body.handle, 30, 'Handle', true).toLowerCase();
       const displayName = readString(body.displayName, 50, 'Display name', true).trim();
-      const publicKeyJwk = readString(body.publicKeyJwk, 4096, 'Public key', true);
+      const publicKeyJwk = readString(body.publicKeyJwk, 32768, 'Public key', true);
       const keyFingerprint = readString(body.keyFingerprint, 128, 'Key fingerprint', true);
-      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 8192, 'Encrypted private key', true);
+      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 32768, 'Encrypted private key', true);
       const keySalt = readString(body.keySalt, 256, 'Key salt', true);
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
       const theme = body.theme === 'dark' || body.theme === 'system' ? body.theme : 'light';
@@ -512,9 +512,9 @@ export function createApp() {
     if (!body) return;
     try {
       const uid = req.account!.uid;
-      const publicKeyJwk = readString(body.publicKeyJwk, 4096, 'Public key', true);
+      const publicKeyJwk = readString(body.publicKeyJwk, 32768, 'Public key', true);
       const keyFingerprint = readString(body.keyFingerprint, 128, 'Key fingerprint', true);
-      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 8192, 'Encrypted private key', true);
+      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 32768, 'Encrypted private key', true);
       const keySalt = readString(body.keySalt, 256, 'Key salt', true);
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
       withTransaction(() => {
@@ -583,7 +583,7 @@ export function createApp() {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id, uid, author.handle, author.display_name, author.avatar_url, content,
-          readString(body.encryptionIv ?? '', 256, 'Encryption IV'), Number(isEncrypted),
+          readString(body.encryptionIv ?? '', 8192, 'Encryption IV'), Number(isEncrypted),
           isEncrypted ? 'private' : 'public', JSON.stringify(isEncrypted ? [] : hashtags),
           JSON.stringify(isEncrypted ? [] : mentions), readLinkMetadata(body.linkMetadata ?? ''),
           readString(body.mediaUrl ?? '', 1000, 'Media URL'),
@@ -636,7 +636,7 @@ export function createApp() {
         `UPDATE posts SET content = ?, encryption_iv = ?, hashtags = ?, mentions = ?, edited = 1, updated_at = ?
          WHERE id = ? AND author_uid = ?`,
       ).run(
-        content, readString(body.encryptionIv ?? '', 256, 'Encryption IV'),
+        content, readString(body.encryptionIv ?? '', 8192, 'Encryption IV'),
         JSON.stringify(isEncrypted ? [] : hashtags), JSON.stringify(isEncrypted ? [] : mentions), now(), id, uid,
       );
       res.json({ ok: true });
@@ -788,7 +788,7 @@ export function createApp() {
       const recipientUid = requireSafeId(req.params.peerUid);
       if (recipientUid === senderUid) throw new RequestValidationError('Cannot start a conversation with yourself.');
       const ciphertext = readString(body.ciphertext, 8192, 'Encrypted message', true);
-      const iv = readString(body.iv, 128, 'Message IV', true);
+      const iv = readString(body.iv, 8192, 'Message IV', true);
       const sender = database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(senderUid);
       const recipient = database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(recipientUid);
       if (!sender || !recipient) {

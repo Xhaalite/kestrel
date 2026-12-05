@@ -8,7 +8,7 @@ import {
   Repeat2,
   Trash2,
 } from 'lucide-react';
-import { decryptText, derivePersonalAesKey } from '../lib/crypto';
+import { decryptEncryptedPayload, type IdentityPrivateKey } from '../lib/hybridCrypto';
 import { MAX_POST_LENGTH, type PostItem, type Timestamp, type UserProfile } from '../types';
 import { MediaRenderer } from './MediaRenderer';
 import { LinkPreview } from './LinkPreview';
@@ -17,7 +17,7 @@ interface PostCardProps {
   post: PostItem;
   currentUser: UserProfile;
   authorProfile?: UserProfile;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   liked: boolean;
   bookmarked: boolean;
   repostedPost?: PostItem | null;
@@ -97,12 +97,17 @@ export const PostCard: React.FC<PostCardProps> = ({
     }
 
     let cancelled = false;
-    derivePersonalAesKey(privateKey, currentUser.publicKeyJwk)
-      .then(async (aesKey) => {
+    decryptEncryptedPayload(
+      privateKey,
+      currentUser.uid,
+      currentUser.publicKeyJwk,
+      post.content,
+      post.encryptionIv,
+    )
+      .then(({ key, plaintext }) => {
         if (cancelled) return;
-        setPersonalKey(aesKey);
-        const plain = await decryptText(aesKey, post.content, post.encryptionIv);
-        if (!cancelled) setDisplayText(plain);
+        setPersonalKey(key);
+        setDisplayText(plaintext);
       })
       .catch(() => {
         if (!cancelled) setDisplayText('[Unable to decrypt private post]');

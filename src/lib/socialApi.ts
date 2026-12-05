@@ -1,14 +1,23 @@
 import {
   clearLocalPrivateKey,
-  decryptText,
-  derivePersonalAesKey,
-  deriveSharedAesKey,
   encryptText,
-  generateIdentityKeyPair,
   saveLocalPrivateKey,
   unwrapPrivateKeyWithPassphrase,
-  wrapPrivateKeyWithPassphrase,
 } from './crypto';
+import {
+  archiveIdentityKeys,
+  createHybridContentKey,
+  decryptEncryptedPayload,
+  generateHybridIdentityKeyPair,
+  isHybridIdentityPublicKey,
+  migrateLegacyPrivateKey,
+  replacePayloadIv,
+  restoreEncryptedPayloadKey,
+  serializePayloadIv,
+  unwrapHybridPrivateKeyWithPassphrase,
+  wrapHybridPrivateKeyWithPassphrase,
+  type IdentityPrivateKey,
+} from './hybridCrypto';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api';
 import { deleteRemoteMedia, uploadMediaFile } from './media';
 import {
@@ -75,11 +84,11 @@ export async function registerAccountWithVault(params: {
   avatarUrl: string;
   passphrase: string;
   theme: ThemeMode;
-}): Promise<{ profile: UserProfile; vault: UserVault; privateKey: CryptoKey }> {
+}): Promise<{ profile: UserProfile; vault: UserVault; privateKey: IdentityPrivateKey }> {
   const cleanHandle = sanitizeHandle(params.handle, params.uid);
   const cleanName = (params.displayName.trim() || cleanHandle).slice(0, MAX_DISPLAY_NAME_LENGTH);
-  const { privateKey, publicKeyJwk, keyFingerprint } = await generateIdentityKeyPair();
-  const wrapped = await wrapPrivateKeyWithPassphrase(privateKey, params.passphrase);
+  const { privateKey, publicKeyJwk, keyFingerprint } = await generateHybridIdentityKeyPair();
+  const wrapped = await wrapHybridPrivateKeyWithPassphrase(privateKey, params.passphrase);
   const result = await apiPost<{ profile: UserProfile; vault: UserVault }>('/api/account/profile', {
     displayName: cleanName,
     handle: cleanHandle,
@@ -95,33 +104,53 @@ export async function registerAccountWithVault(params: {
   return { ...result, privateKey };
 }
 
-export async function unlockVaultWithPassphrase(vault: UserVault, passphrase: string): Promise<CryptoKey> {
-  const privateKey = await unwrapPrivateKeyWithPassphrase(
-    vault.encryptedPrivateKey,
-    vault.keySalt,
-    vault.keyIv,
-    passphrase,
-  );
+export async function unlockVaultWithPassphrase(
+  vault: UserVault,
+  publicKeyJwk: string,
+  passphrase: string,
+): Promise<IdentityPrivateKey> {
+  let privateKey: IdentityPrivateKey;
+  if (isHybridIdentityPublicKey(publicKeyJwk)) {
+    privateKey = await unwrapHybridPrivateKeyWithPassphrase(
+      vault.encryptedPrivateKey,
+      vault.keySalt,
+      vault.keyIv,
+      passphrase,
+    );
+    archiveIdentityKeys(privateKey, publicKeyJwk);
+  } else {
+    const legacyKey = await unwrapPrivateKeyWithPassphrase(
+      vault.encryptedPrivateKey,
+      vault.keySalt,
+      vault.keyIv,
+      passphrase,
+    );
+    privateKey = await migrateLegacyPrivateKey(
+      await crypto.subtle.exportKey('jwk', legacyKey),
+      publicKeyJwk,
+    );
+  }
   await saveLocalPrivateKey(vault.uid, privateKey);
   return privateKey;
 }
 
 export async function rotateIdentityKeys(
   profile: UserProfile,
-  vault: UserVault,
+  currentKey: IdentityPrivateKey,
   newPassphrase: string,
-): Promise<{ publicKeyJwk: string; keyFingerprint: string; privateKey: CryptoKey }> {
-  const { privateKey, publicKeyJwk, keyFingerprint } = await generateIdentityKeyPair();
-  const wrapped = await wrapPrivateKeyWithPassphrase(privateKey, newPassphrase);
-  await apiPut('/api/account/keys', {
+): Promise<{ profile: UserProfile; vault: UserVault; privateKey: IdentityPrivateKey }> {
+  const previous = archiveIdentityKeys(currentKey, profile.publicKeyJwk);
+  const { privateKey, publicKeyJwk, keyFingerprint } = await generateHybridIdentityKeyPair(previous);
+  const wrapped = await wrapHybridPrivateKeyWithPassphrase(privateKey, newPassphrase);
+  const result = await apiPut<{ profile: UserProfile; vault: UserVault }>('/api/account/keys', {
     publicKeyJwk,
     keyFingerprint,
     encryptedPrivateKey: wrapped.encryptedPrivateKey,
     keySalt: wrapped.keySalt,
     keyIv: wrapped.keyIv,
   });
-  await saveLocalPrivateKey(profile.uid || vault.uid, privateKey);
-  return { publicKeyJwk, keyFingerprint, privateKey };
+  await saveLocalPrivateKey(profile.uid, privateKey);
+  return { ...result, privateKey };
 }
 
 export async function updateUserProfile(
@@ -161,7 +190,7 @@ export async function createPost(params: {
   mediaFile: File | null;
   encryptPost: boolean;
   linkMetadata: LinkMetadata | null;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   parentPost?: PostItem | null;
   repostOf?: PostItem | null;
   allUsers: UserProfile[];
@@ -178,10 +207,13 @@ export async function createPost(params: {
   let personalKey: CryptoKey | null = null;
   if (params.encryptPost) {
     if (!params.privateKey) throw new Error('Unlock your E2EE Vault before creating an encrypted private post.');
-    personalKey = await derivePersonalAesKey(params.privateKey, params.author.publicKeyJwk);
+    const payload = await createHybridContentKey([
+      { uid: params.author.uid, publicKeyJwk: params.author.publicKeyJwk },
+    ]);
+    personalKey = payload.key;
     const encrypted = await encryptText(personalKey, trimmed || '[Encrypted media]');
     content = encrypted.ciphertext;
-    encryptionIv = encrypted.iv;
+    encryptionIv = serializePayloadIv(encrypted.iv, payload.recipients);
   }
 
   let mediaUrl = '';
@@ -230,7 +262,7 @@ export async function updatePostContent(
   post: PostItem,
   newPlaintext: string,
   author: UserProfile,
-  privateKey: CryptoKey | null,
+  privateKey: IdentityPrivateKey | null,
 ): Promise<void> {
   const trimmed = newPlaintext.trim();
   if (trimmed.length > MAX_POST_LENGTH) throw new Error(`Posts cannot exceed ${MAX_POST_LENGTH} characters.`);
@@ -240,10 +272,15 @@ export async function updatePostContent(
   let encryptionIv = '';
   if (post.isEncrypted) {
     if (!privateKey) throw new Error('Unlock your E2EE Vault to edit encrypted posts.');
-    const key = await derivePersonalAesKey(privateKey, author.publicKeyJwk);
-    const encrypted = await encryptText(key, trimmed);
+    const restored = await restoreEncryptedPayloadKey(
+      privateKey,
+      author.uid,
+      author.publicKeyJwk,
+      post.encryptionIv,
+    );
+    const encrypted = await encryptText(restored.key, trimmed);
     content = encrypted.ciphertext;
-    encryptionIv = encrypted.iv;
+    encryptionIv = replacePayloadIv(post.encryptionIv, encrypted.iv);
   }
   await apiPut(`/api/posts/${encodeURIComponent(post.id)}`, {
     content,
@@ -292,7 +329,7 @@ export async function toggleFollowUser(
 export async function sendEncryptedDirectMessage(params: {
   sender: UserProfile;
   recipient: UserProfile;
-  senderPrivateKey: CryptoKey;
+  senderPrivateKey: IdentityPrivateKey;
   plaintext: string;
   mediaFile: File | null;
   existingConversation?: ConversationThread | null;
@@ -300,14 +337,17 @@ export async function sendEncryptedDirectMessage(params: {
 }): Promise<void> {
   const trimmed = params.plaintext.trim();
   if (!trimmed && !params.mediaFile) throw new Error('Enter a message or attach a file.');
-  const sharedKey = await deriveSharedAesKey(params.senderPrivateKey, params.recipient.publicKeyJwk);
-  const encrypted = await encryptText(sharedKey, trimmed || `[${params.mediaFile?.name || 'Attachment'}]`);
+  const payload = await createHybridContentKey([
+    { uid: params.sender.uid, publicKeyJwk: params.sender.publicKeyJwk },
+    { uid: params.recipient.uid, publicKeyJwk: params.recipient.publicKeyJwk },
+  ]);
+  const encrypted = await encryptText(payload.key, trimmed || `[${params.mediaFile?.name || 'Attachment'}]`);
   let mediaUrl = '';
   let mediaType: MediaType = 'none';
   let mediaName = '';
   let mediaIv = '';
   if (params.mediaFile) {
-    const uploaded = await uploadMediaFile(params.mediaFile, sharedKey);
+    const uploaded = await uploadMediaFile(params.mediaFile, payload.key);
     mediaUrl = uploaded.url;
     mediaType = uploaded.mediaType;
     mediaName = uploaded.mediaName;
@@ -315,7 +355,7 @@ export async function sendEncryptedDirectMessage(params: {
   }
   await apiPost(`/api/conversations/${encodeURIComponent(params.recipient.uid)}/messages`, {
     ciphertext: encrypted.ciphertext,
-    iv: encrypted.iv,
+    iv: serializePayloadIv(encrypted.iv, payload.recipients),
     mediaUrl,
     mediaType,
     mediaName,
@@ -354,7 +394,7 @@ function toIsoDate(value: unknown): string | null {
 export async function exportSovereignDataArchive(params: {
   profile: UserProfile;
   vault: UserVault;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   usersByUid: Map<string, UserProfile>;
 }): Promise<Record<string, unknown>> {
   const { profile, vault, privateKey, usersByUid } = params;
@@ -372,8 +412,14 @@ export async function exportSovereignDataArchive(params: {
     let decryptedContent = post.content;
     if (post.isEncrypted && privateKey && post.encryptionIv) {
       try {
-        const key = await derivePersonalAesKey(privateKey, profile.publicKeyJwk);
-        decryptedContent = await decryptText(key, post.content, post.encryptionIv);
+        const result = await decryptEncryptedPayload(
+          privateKey,
+          profile.uid,
+          profile.publicKeyJwk,
+          post.content,
+          post.encryptionIv,
+        );
+        decryptedContent = result.plaintext;
       } catch {
         decryptedContent = '[Locked encrypted payload]';
       }
@@ -388,19 +434,18 @@ export async function exportSovereignDataArchive(params: {
 
   const conversations = await Promise.all(result.directMessages.map(async (conversation) => {
     const peer = Array.from(usersByUid.values()).find((user) => user.handle === conversation.peerHandle);
-    let sharedKey: CryptoKey | null = null;
-    if (privateKey && peer?.publicKeyJwk) {
-      try {
-        sharedKey = await deriveSharedAesKey(privateKey, peer.publicKeyJwk);
-      } catch {
-        sharedKey = null;
-      }
-    }
     const messages = await Promise.all(conversation.messages.map(async (message) => {
       let plaintext = '[Encrypted]';
-      if (sharedKey) {
+      if (privateKey && peer?.publicKeyJwk) {
         try {
-          plaintext = await decryptText(sharedKey, message.ciphertext, message.iv);
+          const result = await decryptEncryptedPayload(
+            privateKey,
+            profile.uid,
+            peer.publicKeyJwk,
+            message.ciphertext,
+            message.iv,
+          );
+          plaintext = result.plaintext;
         } catch {
           plaintext = '[Unable to decrypt]';
         }

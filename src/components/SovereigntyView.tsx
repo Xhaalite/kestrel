@@ -21,16 +21,17 @@ import {
   updateUserProfile,
   updateVaultPreferences,
 } from '../lib/socialApi';
+import type { IdentityPrivateKey } from '../lib/hybridCrypto';
 import type { ThemeMode, UserProfile, UserVault } from '../types';
 
 interface SovereigntyViewProps {
   profile: UserProfile;
   vault: UserVault;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   usersByUid: Map<string, UserProfile>;
   theme: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
-  onKeysRotated: (newKey: CryptoKey) => void;
+  onKeysRotated: (profile: UserProfile, vault: UserVault, newKey: IdentityPrivateKey) => void;
   onRequestUnlock: () => void;
   onLockLocalKey: () => Promise<void>;
 }
@@ -125,16 +126,20 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
     e.preventDefault();
     setErrorMessage(null);
     setStatusMessage(null);
+    if (!privateKey) {
+      onRequestUnlock();
+      return;
+    }
     if (newPassphrase.length < 8) {
       setErrorMessage('New Vault passphrase must be at least 8 characters.');
       return;
     }
     setRotating(true);
     try {
-      const res = await rotateIdentityKeys(profile, vault, newPassphrase);
-      onKeysRotated(res.privateKey);
+      const res = await rotateIdentityKeys(profile, privateKey, newPassphrase);
+      onKeysRotated(res.profile, res.vault, res.privateKey);
       setNewPassphrase('');
-      setStatusMessage(`ECDH P-256 identity rotated. New fingerprint: ${res.keyFingerprint}`);
+      setStatusMessage(`Hybrid ML-KEM-768 + X25519 identity rotated. New fingerprint: ${res.profile.keyFingerprint}`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Key rotation failed.');
     } finally {
@@ -185,7 +190,7 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-slate-500" />
-              <span>ECDH P-256 Identity Key</span>
+              <span>ML-KEM-768 + X25519 Hybrid Identity</span>
             </h3>
             <p className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400 break-all">
               Fingerprint: {profile.keyFingerprint}

@@ -6,6 +6,7 @@ import {
   validateMediaFile,
 } from '../lib/media';
 import { updateUserProfile } from '../lib/socialApi';
+import type { IdentityPrivateKey } from '../lib/hybridCrypto';
 import {
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
@@ -19,7 +20,7 @@ interface ProfileViewProps {
   currentUser: UserProfile;
   posts: PostItem[];
   allUsersByUid: Map<string, UserProfile>;
-  privateKey: CryptoKey | null;
+  privateKey: IdentityPrivateKey | null;
   isFollowing: boolean;
   likedPostIds: Set<string>;
   bookmarkedPostIds: Set<string>;

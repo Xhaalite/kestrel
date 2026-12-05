@@ -13,9 +13,10 @@
     "preview": "vite preview",
     "clean": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist', { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/auth.test.ts test/linkMetadata.test.js"
+    "test": "node --experimental-strip-types --test test/auth.test.ts test/hybridCrypto.test.ts test/linkMetadata.test.js"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.7.1",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
     "emoji-picker-react": "^5.1.4",

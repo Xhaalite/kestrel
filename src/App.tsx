@@ -25,6 +25,7 @@ import { PostComposer } from './components/PostComposer';
 import { ProfileView } from './components/ProfileView';
 import { SovereigntyView } from './components/SovereigntyView';
 import { clearLocalPrivateKey, loadLocalPrivateKey } from './lib/crypto';
+import { isHybridIdentityPublicKey, isIdentityPrivateKey, type IdentityPrivateKey } from './lib/hybridCrypto';
 import { apiGet, apiPost } from './lib/api';
 import { triggerBrowserPushNotification } from './lib/notifications';
 import {
@@ -33,6 +34,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   registerAccountWithVault,
+  rotateIdentityKeys,
   toggleBookmarkPost,
   toggleFollowUser,
   toggleLikePost,
@@ -69,7 +71,7 @@ function KestrelApp() {
   const [vault, setVault] = useState<UserVault | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [needsRegistration, setNeedsRegistration] = useState(false);
-  const [privateKey, setPrivateKey] = useState<CryptoKey | null>(null);
+  const [privateKey, setPrivateKey] = useState<IdentityPrivateKey | null>(null);
   const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
   const [unlockPin, setUnlockPin] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -239,7 +241,7 @@ function KestrelApp() {
         setNotifications(items);
         if (firstLoad) {
           const cachedKey = await loadLocalPrivateKey(accountUser.uid);
-          if (active) setPrivateKey(cachedKey);
+          if (active) setPrivateKey(isIdentityPrivateKey(cachedKey) ? cachedKey : null);
         }
         firstLoad = false;
         setAuthError(null);
@@ -430,12 +432,22 @@ function KestrelApp() {
   };
 
   const handleUnlockVault = async (passphrase: string) => {
-    if (!vault) return;
-    const key = await unlockVaultWithPassphrase(vault, passphrase);
+    if (!vault || !currentUser) return;
+    const key = await unlockVaultWithPassphrase(vault, currentUser.publicKeyJwk, passphrase);
     setPrivateKey(key);
     setShowUnlockPrompt(false);
     setUnlockPin('');
     setUnlockError(null);
+  };
+
+  const handleRekeyIdentity = async (oldPassphrase: string, newPassphrase: string) => {
+    if (!vault || !currentUser) return;
+    const oldIdentity = await unlockVaultWithPassphrase(vault, currentUser.publicKeyJwk, oldPassphrase);
+    const result = await rotateIdentityKeys(currentUser, oldIdentity, newPassphrase);
+    setCurrentUser(result.profile);
+    setAllUsers((users) => users.map((user) => user.uid === result.profile.uid ? result.profile : user));
+    setVault(result.vault);
+    setPrivateKey(result.privateKey);
   };
 
   const handleSignOut = async () => {
@@ -580,11 +592,16 @@ function KestrelApp() {
     );
   }
 
-  if (!accountUser || needsRegistration || !currentUser || !vault) {
+  const requiresKeyRekey = Boolean(
+    currentUser && !isHybridIdentityPublicKey(currentUser.publicKeyJwk),
+  );
+
+  if (!accountUser || needsRegistration || !currentUser || !vault || requiresKeyRekey) {
     return (
       <AuthOnboarding
         accountUser={accountUser}
         needsRegistration={needsRegistration}
+        requiresKeyRekey={requiresKeyRekey}
         vault={vault}
         authError={authError}
         theme={theme}
@@ -593,6 +610,7 @@ function KestrelApp() {
         onRegister={handleRegister}
         onCompleteRegistration={handleCompleteRegistration}
         onUnlockVault={handleUnlockVault}
+        onRekeyIdentity={handleRekeyIdentity}
         onSignOut={handleSignOut}
       />
     );
@@ -1305,7 +1323,12 @@ function KestrelApp() {
               usersByUid={allUsersByUid}
               theme={theme}
               onChangeTheme={handleSetThemeMode}
-              onKeysRotated={(newKey) => setPrivateKey(newKey)}
+              onKeysRotated={(newProfile, newVault, newKey) => {
+                setCurrentUser(newProfile);
+                setAllUsers((users) => users.map((user) => user.uid === newProfile.uid ? newProfile : user));
+                setVault(newVault);
+                setPrivateKey(newKey);
+              }}
               onRequestUnlock={() => setShowUnlockPrompt(true)}
               onLockLocalKey={async () => {
                 await clearLocalPrivateKey(currentUser.uid);

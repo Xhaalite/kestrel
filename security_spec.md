@@ -5,11 +5,20 @@ Kestrel uses a same-origin Express API and SQLite rather than Firebase. Route ha
 ## Authentication and sessions
 
 - Passwords are scrypt-hashed with a random per-account salt. Passwords must contain at least 12 characters and are never returned by API routes.
+- Login remains password authentication (scrypt over HTTPS), not ECDH/KEM. ECDH and KEM algorithms establish encryption keys; they do not replace password verification.
 - Session tokens contain 256 bits of random entropy. Only SHA-256 token digests are stored in SQLite. Sessions expire after seven days, and logout/account deletion revoke them.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, path-wide, and `Secure` in production.
 - Unsafe API requests with an `Origin` header must match the configured `APP_ORIGIN` or the request's own origin. There is no cross-origin API/CORS configuration.
 - Login and registration requests are rate limited. Unknown-email and wrong-password responses are identical.
 - No email verification or password-reset delivery service is configured; do not expose this personal instance to public account registration without adding those controls.
+
+## End-to-end encryption
+
+- New identities use X-Wing, combining ML-KEM-768 (NIST FIPS 203) and X25519, through the pinned `@noble/post-quantum` implementation. Each message/post has a random AES-GCM-256 content key, wrapped to each intended account using a fresh hybrid-KEM capsule and HKDF-SHA-256.
+- New encrypted payloads are not sent unless every intended account has a hybrid identity. Existing P-256 accounts must rekey using their old vault passphrase. The previous private key remains passphrase-wrapped in the vault, and historical P-256 ciphertext is decrypted locally; it is not rewritten or migrated on the server.
+- Key rotation archives earlier private keys within the passphrase-encrypted vault so existing payloads remain readable. The server stores only public key descriptors and encrypted private-key bundles. This uses existing SQLite text columns; no schema migration is performed.
+- `@noble/post-quantum`'s hybrid construction follows the X-Wing draft, and the library reports no independent security audit. Its pure JavaScript implementation does not claim constant-time execution. Treat this as a cryptographic risk, keep dependencies pinned, and do not claim formal side-channel resistance.
+- Public-key descriptors are server-hosted and not signed by an independent identity key. Fingerprints are available for out-of-band verification; a compromised server can otherwise substitute public keys.
 
 ## Data boundaries and validation
 
