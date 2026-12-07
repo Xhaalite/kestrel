@@ -14,6 +14,32 @@ npm run dev
 
 The app runs at `http://localhost:3000`. New accounts use an email address and a password of at least 12 characters. Email delivery and address verification are not configured, so only create accounts for a trusted local instance.
 
+## Run with Docker
+
+**Prerequisite:** Docker Engine with the Docker Compose plugin.
+
+Build and start the production container:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+Open `http://localhost:3000`. The container health check queries `/api/health`.
+Compose persists the SQLite database and uploaded media in separate named volumes.
+To stop the app without deleting its data, run `docker compose down`. To delete
+the app and its data, run `docker compose down --volumes`.
+
+To use a different port or configure the public HTTPS origin, set `PORT` and
+`APP_ORIGIN` in the environment before starting Compose. For example, in
+PowerShell:
+
+```powershell
+$env:PORT = "8080"
+$env:APP_ORIGIN = "https://kestrel.example.com"
+docker compose up --build -d
+```
+
 ## Data and configuration
 
 - SQLite database: `data/kestrel.sqlite` by default; override with `DATABASE_PATH`.
