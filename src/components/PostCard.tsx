@@ -1,13 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Bookmark,
-  Heart,
-  Lock,
-  MessageCircle,
-  Pencil,
-  Repeat2,
-  Trash2,
-} from 'lucide-react';
+import { Bookmark, Heart, Lock, MessageCircle, Pencil, Repeat2, Trash2 } from 'lucide-react';
 import { decryptEncryptedPayload, type IdentityPrivateKey } from '../lib/hybridCrypto';
 import { MAX_POST_LENGTH, type PostItem, type Timestamp, type UserProfile } from '../types';
 import { MediaRenderer } from './MediaRenderer';
@@ -35,11 +27,12 @@ interface PostCardProps {
 
 export function formatRelativeTime(ts?: Timestamp | null): string {
   if (!ts) return 'now';
-  const date = ts instanceof Date
-    ? ts
-    : typeof ts === 'number' || typeof ts === 'string'
-      ? new Date(ts)
-      : ts.toDate();
+  const date =
+    ts instanceof Date
+      ? ts
+      : typeof ts === 'number' || typeof ts === 'string'
+        ? new Date(ts)
+        : ts.toDate();
   if (Number.isNaN(date.getTime())) return 'now';
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
@@ -116,7 +109,14 @@ export const PostCard: React.FC<PostCardProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [post.content, post.encryptionIv, post.isEncrypted, privateKey, isOwner, currentUser.publicKeyJwk]);
+  }, [
+    post.content,
+    post.encryptionIv,
+    post.isEncrypted,
+    privateKey,
+    isOwner,
+    currentUser.publicKeyJwk,
+  ]);
 
   const startEdit = () => {
     setEditValue(displayText);
@@ -218,19 +218,25 @@ export const PostCard: React.FC<PostCardProps> = ({
               >
                 @{displayAuthorHandle}
               </button>
-              <span aria-hidden="true" className="text-slate-400">·</span>
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
               <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 {formatRelativeTime(post.createdAt)}
               </span>
               {post.edited && (
                 <>
-                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span aria-hidden="true" className="text-slate-400">
+                    ·
+                  </span>
                   <span className="text-xs text-slate-500 dark:text-slate-400">Edited</span>
                 </>
               )}
               {post.isEncrypted && (
                 <>
-                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span aria-hidden="true" className="text-slate-400">
+                    ·
+                  </span>
                   <span className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 font-medium">
                     <Lock className="w-3 h-3" />
                     Private E2EE
@@ -427,7 +433,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       </div>
     </article>
-  )
-}
+  );
+};
 
 export default PostCard;

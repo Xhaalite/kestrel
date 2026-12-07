@@ -70,7 +70,10 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({
     return (
       <div className="mt-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-4 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
         <Lock className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
-        <span>Unlock your E2EE Vault to decrypt {mediaType} attachment ({mediaName || 'encrypted file'}).</span>
+        <span>
+          Unlock your E2EE Vault to decrypt {mediaType} attachment ({mediaName || 'encrypted file'}
+          ).
+        </span>
       </div>
     );
   }

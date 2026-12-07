@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import EmojiPicker, { EmojiStyle } from 'emoji-picker-react';
+import EmojiPicker, { EmojiStyle, type EmojiClickData } from 'emoji-picker-react';
 
 interface EmojiBoardProps {
   onEmojiSelect: (emoji: string) => void;
@@ -8,7 +8,7 @@ interface EmojiBoardProps {
 }
 
 export const EmojiBoard: React.FC<EmojiBoardProps> = ({ onEmojiSelect, onClose }) => {
-  const handleEmojiClick = (emojiData: any) => {
+  const handleEmojiClick = (emojiData: EmojiClickData) => {
     onEmojiSelect(emojiData.emoji);
   };
 

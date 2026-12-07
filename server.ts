@@ -23,7 +23,10 @@ const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 fs.mkdirSync(UPLOADS_ROOT, { recursive: true });
 
-const ALLOWED_MIMES: Record<string, { category: 'image' | 'audio' | 'video' | 'encrypted'; maxBytes: number }> = {
+const ALLOWED_MIMES: Record<
+  string,
+  { category: 'image' | 'audio' | 'video' | 'encrypted'; maxBytes: number }
+> = {
   'image/jpeg': { category: 'image', maxBytes: 5 * 1024 * 1024 },
   'image/png': { category: 'image', maxBytes: 5 * 1024 * 1024 },
   'image/webp': { category: 'image', maxBytes: 5 * 1024 * 1024 },
@@ -67,6 +70,11 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
   next();
 }
 
+function authenticatedUid(req: AuthenticatedRequest): string {
+  if (!req.account) throw new Error('Authentication middleware invariant violated.');
+  return req.account.uid;
+}
+
 function guardOrigin(req: Request, res: Response, next: NextFunction): void {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     next();
@@ -84,7 +92,8 @@ function guardOrigin(req: Request, res: Response, next: NextFunction): void {
     res.status(403).json({ error: 'Request origin is not allowed.' });
     return;
   }
-  const expectedOrigin = process.env.APP_ORIGIN || `${req.secure ? 'https' : 'http'}://${req.get('host')}`;
+  const expectedOrigin =
+    process.env.APP_ORIGIN || `${req.secure ? 'https' : 'http'}://${req.get('host')}`;
   // Same-origin checks complement SameSite cookies for state-changing requests.
   if (originUrl.origin !== expectedOrigin) {
     res.status(403).json({ error: 'Request origin is not allowed.' });
@@ -160,15 +169,14 @@ function profileFromRow(row: Record<string, unknown> | undefined): Record<string
 
 function getProfile(uid: string): Record<string, unknown> | null {
   return profileFromRow(
-    database.prepare('SELECT * FROM profiles WHERE uid = ?').get(uid) as Record<string, unknown> | undefined,
+    database.prepare('SELECT * FROM profiles WHERE uid = ?').get(uid) as
+      Record<string, unknown> | undefined,
   );
 }
 
 function getVault(uid: string): Record<string, unknown> | null {
   const row = database
-    .prepare(
-      `SELECT v.*, a.email FROM vaults v JOIN accounts a ON a.uid = v.uid WHERE v.uid = ?`,
-    )
+    .prepare(`SELECT v.*, a.email FROM vaults v JOIN accounts a ON a.uid = v.uid WHERE v.uid = ?`)
     .get(uid) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
@@ -259,19 +267,28 @@ function createNotification(
   snippet = '',
 ): void {
   if (!recipientUid || actorUid === recipientUid) return;
-  const actor = database.prepare('SELECT handle, display_name FROM profiles WHERE uid = ?').get(actorUid) as
-    | { handle: string; display_name: string }
-    | undefined;
+  const actor = database
+    .prepare('SELECT handle, display_name FROM profiles WHERE uid = ?')
+    .get(actorUid) as { handle: string; display_name: string } | undefined;
   if (!actor) return;
   database
     .prepare(
       'INSERT INTO notifications (id, recipient_uid, actor_uid, type, post_id, snippet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
-    .run(crypto.randomUUID().replace(/-/g, ''), recipientUid, actorUid, type, postId, snippet.slice(0, 140), now());
+    .run(
+      crypto.randomUUID().replace(/-/g, ''),
+      recipientUid,
+      actorUid,
+      type,
+      postId,
+      snippet.slice(0, 140),
+      now(),
+    );
 }
 
 function requireSafeId(value: unknown): string {
-  if (typeof value !== 'string' || !SAFE_ID_RE.test(value)) throw new RequestValidationError('Invalid identifier.');
+  if (typeof value !== 'string' || !SAFE_ID_RE.test(value))
+    throw new RequestValidationError('Invalid identifier.');
   return value;
 }
 
@@ -309,7 +326,7 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -329,7 +346,7 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
 
   app.get('/api/state', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     const profile = getProfile(uid);
     if (!profile) {
       res.json({ profile: null });
@@ -338,7 +355,9 @@ export function createApp() {
     const vault = getVault(uid);
     const profiles = (
       database
-        .prepare('SELECT * FROM profiles WHERE is_discoverable = 1 ORDER BY created_at DESC LIMIT 100')
+        .prepare(
+          'SELECT * FROM profiles WHERE is_discoverable = 1 ORDER BY created_at DESC LIMIT 100',
+        )
         .all() as Record<string, unknown>[]
     ).map((row) => profileFromRow(row));
     const postRows = database
@@ -389,7 +408,7 @@ export function createApp() {
       res.json({ profile: null });
       return;
     }
-    if (!profile.isDiscoverable && profile.uid !== req.account!.uid) {
+    if (!profile.isDiscoverable && profile.uid !== authenticatedUid(req)) {
       res.status(404).json({ error: 'Profile not found.' });
       return;
     }
@@ -397,24 +416,30 @@ export function createApp() {
   });
 
   app.get('/api/vault', requireAuth, (req: AuthenticatedRequest, res) => {
-    const vault = getVault(req.account!.uid);
+    const vault = getVault(authenticatedUid(req));
     res.json({ vault });
   });
 
   app.post('/api/account/profile', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
     if (!body) return;
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     try {
       const handle = readString(body.handle, 30, 'Handle', true).toLowerCase();
       const displayName = readString(body.displayName, 50, 'Display name', true).trim();
       const publicKeyJwk = readString(body.publicKeyJwk, 32768, 'Public key', true);
       const keyFingerprint = readString(body.keyFingerprint, 128, 'Key fingerprint', true);
-      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 32768, 'Encrypted private key', true);
+      const encryptedPrivateKey = readString(
+        body.encryptedPrivateKey,
+        32768,
+        'Encrypted private key',
+        true,
+      );
       const keySalt = readString(body.keySalt, 256, 'Key salt', true);
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
       const theme = body.theme === 'dark' || body.theme === 'system' ? body.theme : 'light';
-      if (!/^[a-z0-9_]{3,30}$/.test(handle)) throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
+      if (!/^[a-z0-9_]{3,30}$/.test(handle))
+        throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
       const avatarUrl = readString(body.avatarUrl ?? '', 500, 'Avatar URL');
       validateProfileMediaUrl(uid, avatarUrl);
       const timestamp = now();
@@ -425,7 +450,16 @@ export function createApp() {
               (uid, handle, display_name, avatar_url, public_key_jwk, key_fingerprint, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(uid, handle, displayName, avatarUrl, publicKeyJwk, keyFingerprint, timestamp, timestamp);
+          .run(
+            uid,
+            handle,
+            displayName,
+            avatarUrl,
+            publicKeyJwk,
+            keyFingerprint,
+            timestamp,
+            timestamp,
+          );
         database
           .prepare(
             `INSERT INTO vaults
@@ -436,7 +470,10 @@ export function createApp() {
       });
       res.status(201).json({ profile: getProfile(uid), vault: getVault(uid) });
     } catch (error) {
-      if (error instanceof Error && error.message.includes('UNIQUE constraint failed: profiles.handle')) {
+      if (
+        error instanceof Error &&
+        error.message.includes('UNIQUE constraint failed: profiles.handle')
+      ) {
         res.status(409).json({ error: 'That handle is already taken.' });
         return;
       }
@@ -447,7 +484,7 @@ export function createApp() {
   app.put('/api/account/profile', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
     if (!body) return;
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     try {
       const handle = readString(body.handle, 30, 'Handle', true).toLowerCase();
       const displayName = readString(body.displayName, 50, 'Display name', true).trim();
@@ -457,7 +494,8 @@ export function createApp() {
       validateProfileMediaUrl(uid, avatarUrl);
       validateProfileMediaUrl(uid, bannerUrl);
       const isDiscoverable = readBoolean(body.isDiscoverable, 'Discoverability');
-      if (!/^[a-z0-9_]{3,30}$/.test(handle)) throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
+      if (!/^[a-z0-9_]{3,30}$/.test(handle))
+        throw new RequestValidationError('Handle must use 3-30 letters, numbers, or underscores.');
       const result = database
         .prepare(
           `UPDATE profiles
@@ -471,7 +509,10 @@ export function createApp() {
       }
       res.json({ profile: getProfile(uid) });
     } catch (error) {
-      if (error instanceof Error && error.message.includes('UNIQUE constraint failed: profiles.handle')) {
+      if (
+        error instanceof Error &&
+        error.message.includes('UNIQUE constraint failed: profiles.handle')
+      ) {
         res.status(409).json({ error: 'That handle is already taken.' });
         return;
       }
@@ -486,7 +527,8 @@ export function createApp() {
     const values: (string | number)[] = [];
     try {
       if (body.theme !== undefined) {
-        if (!['light', 'dark', 'system'].includes(String(body.theme))) throw new RequestValidationError('Theme is invalid.');
+        if (!['light', 'dark', 'system'].includes(String(body.theme)))
+          throw new RequestValidationError('Theme is invalid.');
         sets.push('theme = ?');
         values.push(String(body.theme));
       }
@@ -499,9 +541,9 @@ export function createApp() {
         return;
       }
       sets.push('updated_at = ?');
-      values.push(now(), req.account!.uid);
+      values.push(now(), authenticatedUid(req));
       database.prepare(`UPDATE vaults SET ${sets.join(', ')} WHERE uid = ?`).run(...values);
-      res.json({ vault: getVault(req.account!.uid) });
+      res.json({ vault: getVault(authenticatedUid(req)) });
     } catch (error) {
       handleValidationError(res, error);
     }
@@ -511,16 +553,27 @@ export function createApp() {
     const body = requireObjectBody(req, res);
     if (!body) return;
     try {
-      const uid = req.account!.uid;
+      const uid = authenticatedUid(req);
       const publicKeyJwk = readString(body.publicKeyJwk, 32768, 'Public key', true);
       const keyFingerprint = readString(body.keyFingerprint, 128, 'Key fingerprint', true);
-      const encryptedPrivateKey = readString(body.encryptedPrivateKey, 32768, 'Encrypted private key', true);
+      const encryptedPrivateKey = readString(
+        body.encryptedPrivateKey,
+        32768,
+        'Encrypted private key',
+        true,
+      );
       const keySalt = readString(body.keySalt, 256, 'Key salt', true);
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
       withTransaction(() => {
-        database.prepare('UPDATE profiles SET public_key_jwk = ?, key_fingerprint = ?, updated_at = ? WHERE uid = ?')
+        database
+          .prepare(
+            'UPDATE profiles SET public_key_jwk = ?, key_fingerprint = ?, updated_at = ? WHERE uid = ?',
+          )
           .run(publicKeyJwk, keyFingerprint, now(), uid);
-        database.prepare('UPDATE vaults SET encrypted_private_key = ?, key_salt = ?, key_iv = ?, updated_at = ? WHERE uid = ?')
+        database
+          .prepare(
+            'UPDATE vaults SET encrypted_private_key = ?, key_salt = ?, key_iv = ?, updated_at = ? WHERE uid = ?',
+          )
           .run(encryptedPrivateKey, keySalt, keyIv, now(), uid);
       });
       res.json({ profile: getProfile(uid), vault: getVault(uid) });
@@ -532,75 +585,128 @@ export function createApp() {
   app.post('/api/posts', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
     if (!body) return;
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     try {
       const content = readString(body.content, 1200, 'Post content');
       const isEncrypted = readBoolean(body.isEncrypted, 'Encryption flag');
-      if (isEncrypted && content.length > 1200) throw new RequestValidationError('Encrypted posts cannot exceed 1200 characters.');
-      if (!isEncrypted && content.length > 280) throw new RequestValidationError('Posts cannot exceed 280 characters.');
+      if (isEncrypted && content.length > 1200)
+        throw new RequestValidationError('Encrypted posts cannot exceed 1200 characters.');
+      if (!isEncrypted && content.length > 280)
+        throw new RequestValidationError('Posts cannot exceed 280 characters.');
       const mediaType = readString(body.mediaType ?? 'none', 16, 'Media type');
-      if (!['none', 'image', 'audio', 'video'].includes(mediaType)) throw new RequestValidationError('Media type is invalid.');
+      if (!['none', 'image', 'audio', 'video'].includes(mediaType))
+        throw new RequestValidationError('Media type is invalid.');
       const parentPostId = body.parentPostId ? requireSafeId(body.parentPostId) : '';
       const repostOfId = body.repostOfId ? requireSafeId(body.repostOfId) : '';
       const id = crypto.randomUUID().replace(/-/g, '');
       const timestamp = now();
       const author = database.prepare('SELECT * FROM profiles WHERE uid = ?').get(uid) as
-        | { uid: string; handle: string; display_name: string; avatar_url: string }
-        | undefined;
+        { uid: string; handle: string; display_name: string; avatar_url: string } | undefined;
       if (!author) {
         res.status(409).json({ error: 'Complete profile registration before posting.' });
         return;
       }
       const hashtags = isEncrypted
         ? []
-        : Array.from(new Set((content.match(/#[a-zA-Z0-9_]{1,39}/g) || []).map((tag) => tag.slice(1).toLowerCase()))).slice(0, 10);
+        : Array.from(
+            new Set(
+              (content.match(/#[a-zA-Z0-9_]{1,39}/g) || []).map((tag) =>
+                tag.slice(1).toLowerCase(),
+              ),
+            ),
+          ).slice(0, 10);
       const mentions = isEncrypted
         ? []
-        : Array.from(new Set((content.match(/@[a-zA-Z0-9_]{3,30}/g) || []).map((mention) => mention.slice(1).toLowerCase()))).slice(0, 10);
-      if (!content && mediaType === 'none' && !repostOfId) throw new RequestValidationError('Post cannot be empty.');
+        : Array.from(
+            new Set(
+              (content.match(/@[a-zA-Z0-9_]{3,30}/g) || []).map((mention) =>
+                mention.slice(1).toLowerCase(),
+              ),
+            ),
+          ).slice(0, 10);
+      if (!content && mediaType === 'none' && !repostOfId)
+        throw new RequestValidationError('Post cannot be empty.');
       withTransaction(() => {
         const parent = parentPostId
-          ? database.prepare('SELECT author_uid, visibility FROM posts WHERE id = ?').get(parentPostId) as
-              | { author_uid: string; visibility: string }
-              | undefined
+          ? (database
+              .prepare('SELECT author_uid, visibility FROM posts WHERE id = ?')
+              .get(parentPostId) as { author_uid: string; visibility: string } | undefined)
           : undefined;
-        if (parentPostId && (!parent || (parent.visibility !== 'public' && parent.author_uid !== uid))) {
+        if (
+          parentPostId &&
+          (!parent || (parent.visibility !== 'public' && parent.author_uid !== uid))
+        ) {
           throw new RequestValidationError('Reply target not found.');
         }
         const original = repostOfId
-          ? database.prepare('SELECT author_uid, visibility FROM posts WHERE id = ?').get(repostOfId) as
-              | { author_uid: string; visibility: string }
-              | undefined
+          ? (database
+              .prepare('SELECT author_uid, visibility FROM posts WHERE id = ?')
+              .get(repostOfId) as { author_uid: string; visibility: string } | undefined)
           : undefined;
-        if (repostOfId && (!original || (original.visibility !== 'public' && original.author_uid !== uid))) {
+        if (
+          repostOfId &&
+          (!original || (original.visibility !== 'public' && original.author_uid !== uid))
+        ) {
           throw new RequestValidationError('Repost target not found.');
         }
-        database.prepare(
-          `INSERT INTO posts
+        database
+          .prepare(
+            `INSERT INTO posts
             (id, author_uid, author_handle, author_name, author_avatar, content, encryption_iv, is_encrypted,
              visibility, hashtags, mentions, link_metadata, media_url, media_type, media_name, media_iv, parent_post_id,
              repost_of_id, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id, uid, author.handle, author.display_name, author.avatar_url, content,
-          readString(body.encryptionIv ?? '', 8192, 'Encryption IV'), Number(isEncrypted),
-          isEncrypted ? 'private' : 'public', JSON.stringify(isEncrypted ? [] : hashtags),
-          JSON.stringify(isEncrypted ? [] : mentions), readLinkMetadata(body.linkMetadata ?? ''),
-          readString(body.mediaUrl ?? '', 1000, 'Media URL'),
-          mediaType, readString(body.mediaName ?? '', 120, 'Media name'),
-          readString(body.mediaIv ?? '', 256, 'Media IV'), parentPostId, repostOfId, timestamp, timestamp,
-        );
-        database.prepare('UPDATE profiles SET posts_count = posts_count + 1, updated_at = ? WHERE uid = ?').run(timestamp, uid);
+          )
+          .run(
+            id,
+            uid,
+            author.handle,
+            author.display_name,
+            author.avatar_url,
+            content,
+            readString(body.encryptionIv ?? '', 8192, 'Encryption IV'),
+            Number(isEncrypted),
+            isEncrypted ? 'private' : 'public',
+            JSON.stringify(isEncrypted ? [] : hashtags),
+            JSON.stringify(isEncrypted ? [] : mentions),
+            readLinkMetadata(body.linkMetadata ?? ''),
+            readString(body.mediaUrl ?? '', 1000, 'Media URL'),
+            mediaType,
+            readString(body.mediaName ?? '', 120, 'Media name'),
+            readString(body.mediaIv ?? '', 256, 'Media IV'),
+            parentPostId,
+            repostOfId,
+            timestamp,
+            timestamp,
+          );
+        database
+          .prepare(
+            'UPDATE profiles SET posts_count = posts_count + 1, updated_at = ? WHERE uid = ?',
+          )
+          .run(timestamp, uid);
         if (parentPostId) {
-          database.prepare('UPDATE posts SET replies_count = replies_count + 1 WHERE id = ?').run(parentPostId);
-          createNotification(uid, parent!.author_uid, 'reply', id, content);
+          database
+            .prepare('UPDATE posts SET replies_count = replies_count + 1 WHERE id = ?')
+            .run(parentPostId);
+          if (parent) createNotification(uid, parent.author_uid, 'reply', id, content);
         }
         if (repostOfId) {
-          database.prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?').run(repostOfId);
-          createNotification(uid, original!.author_uid, 'repost', repostOfId, isEncrypted ? 'Encrypted post' : content);
+          database
+            .prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?')
+            .run(repostOfId);
+          if (original)
+            createNotification(
+              uid,
+              original.author_uid,
+              'repost',
+              repostOfId,
+              isEncrypted ? 'Encrypted post' : content,
+            );
         }
         for (const mention of mentions) {
-          const target = database.prepare('SELECT uid FROM profiles WHERE handle = ? COLLATE NOCASE').get(mention) as { uid: string } | undefined;
+          const target = database
+            .prepare('SELECT uid FROM profiles WHERE handle = ? COLLATE NOCASE')
+            .get(mention) as { uid: string } | undefined;
           if (target) createNotification(uid, target.uid, 'mention', id, content);
         }
       });
@@ -614,31 +720,55 @@ export function createApp() {
     const body = requireObjectBody(req, res);
     if (!body) return;
     const id = String(req.params.id);
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     try {
       const content = readString(body.content, 1200, 'Post content');
       const isEncrypted = readBoolean(body.isEncrypted, 'Encryption flag');
-      if (content.length > (isEncrypted ? 1200 : 280)) throw new RequestValidationError('Post content exceeds its limit.');
-      const post = database.prepare('SELECT * FROM posts WHERE id = ? AND author_uid = ?').get(id, uid) as Record<string, unknown> | undefined;
+      if (content.length > (isEncrypted ? 1200 : 280))
+        throw new RequestValidationError('Post content exceeds its limit.');
+      const post = database
+        .prepare('SELECT * FROM posts WHERE id = ? AND author_uid = ?')
+        .get(id, uid) as Record<string, unknown> | undefined;
       if (!post) {
         res.status(404).json({ error: 'Post not found.' });
         return;
       }
-      if (Number(isEncrypted) !== Number(post.is_encrypted)) throw new RequestValidationError('Post encryption mode cannot be changed.');
-      if (!content && post.media_type === 'none' && !post.repost_of_id) throw new RequestValidationError('Post cannot be empty.');
+      if (Number(isEncrypted) !== Number(post.is_encrypted))
+        throw new RequestValidationError('Post encryption mode cannot be changed.');
+      if (!content && post.media_type === 'none' && !post.repost_of_id)
+        throw new RequestValidationError('Post cannot be empty.');
       const hashtags = isEncrypted
         ? []
-        : Array.from(new Set((content.match(/#[a-zA-Z0-9_]{1,39}/g) || []).map((tag) => tag.slice(1).toLowerCase()))).slice(0, 10);
+        : Array.from(
+            new Set(
+              (content.match(/#[a-zA-Z0-9_]{1,39}/g) || []).map((tag) =>
+                tag.slice(1).toLowerCase(),
+              ),
+            ),
+          ).slice(0, 10);
       const mentions = isEncrypted
         ? []
-        : Array.from(new Set((content.match(/@[a-zA-Z0-9_]{3,30}/g) || []).map((mention) => mention.slice(1).toLowerCase()))).slice(0, 10);
-      database.prepare(
-        `UPDATE posts SET content = ?, encryption_iv = ?, hashtags = ?, mentions = ?, edited = 1, updated_at = ?
+        : Array.from(
+            new Set(
+              (content.match(/@[a-zA-Z0-9_]{3,30}/g) || []).map((mention) =>
+                mention.slice(1).toLowerCase(),
+              ),
+            ),
+          ).slice(0, 10);
+      database
+        .prepare(
+          `UPDATE posts SET content = ?, encryption_iv = ?, hashtags = ?, mentions = ?, edited = 1, updated_at = ?
          WHERE id = ? AND author_uid = ?`,
-      ).run(
-        content, readString(body.encryptionIv ?? '', 8192, 'Encryption IV'),
-        JSON.stringify(isEncrypted ? [] : hashtags), JSON.stringify(isEncrypted ? [] : mentions), now(), id, uid,
-      );
+        )
+        .run(
+          content,
+          readString(body.encryptionIv ?? '', 8192, 'Encryption IV'),
+          JSON.stringify(isEncrypted ? [] : hashtags),
+          JSON.stringify(isEncrypted ? [] : mentions),
+          now(),
+          id,
+          uid,
+        );
       res.json({ ok: true });
     } catch (error) {
       handleValidationError(res, error);
@@ -646,18 +776,30 @@ export function createApp() {
   });
 
   app.delete('/api/posts/:id', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     const id = String(req.params.id);
-    const post = database.prepare('SELECT * FROM posts WHERE id = ? AND author_uid = ?').get(id, uid) as Record<string, unknown> | undefined;
+    const post = database
+      .prepare('SELECT * FROM posts WHERE id = ? AND author_uid = ?')
+      .get(id, uid) as Record<string, unknown> | undefined;
     if (!post) {
       res.status(404).json({ error: 'Post not found.' });
       return;
     }
     withTransaction(() => {
       database.prepare('DELETE FROM posts WHERE id = ? AND author_uid = ?').run(id, uid);
-      database.prepare('UPDATE profiles SET posts_count = MAX(0, posts_count - 1), updated_at = ? WHERE uid = ?').run(now(), uid);
-      if (typeof post.parent_post_id === 'string' && post.parent_post_id) database.prepare('UPDATE posts SET replies_count = MAX(0, replies_count - 1) WHERE id = ?').run(post.parent_post_id);
-      if (typeof post.repost_of_id === 'string' && post.repost_of_id) database.prepare('UPDATE posts SET reposts_count = MAX(0, reposts_count - 1) WHERE id = ?').run(post.repost_of_id);
+      database
+        .prepare(
+          'UPDATE profiles SET posts_count = MAX(0, posts_count - 1), updated_at = ? WHERE uid = ?',
+        )
+        .run(now(), uid);
+      if (typeof post.parent_post_id === 'string' && post.parent_post_id)
+        database
+          .prepare('UPDATE posts SET replies_count = MAX(0, replies_count - 1) WHERE id = ?')
+          .run(post.parent_post_id);
+      if (typeof post.repost_of_id === 'string' && post.repost_of_id)
+        database
+          .prepare('UPDATE posts SET reposts_count = MAX(0, reposts_count - 1) WHERE id = ?')
+          .run(post.repost_of_id);
     });
     res.json({ deleted: true });
   });
@@ -665,30 +807,46 @@ export function createApp() {
   app.post('/api/posts/:id/like', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
     if (!body) return;
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     const postId = String(req.params.id);
     try {
       const liked = readBoolean(body.liked, 'Like state');
-      const post = database.prepare(
-        `SELECT author_uid, is_encrypted, content FROM posts
+      const post = database
+        .prepare(
+          `SELECT author_uid, is_encrypted, content FROM posts
          WHERE id = ? AND (visibility = 'public' OR author_uid = ?)`,
-      ).get(postId, uid) as
-        | { author_uid: string; is_encrypted: number; content: string }
-        | undefined;
+        )
+        .get(postId, uid) as
+        { author_uid: string; is_encrypted: number; content: string } | undefined;
       if (!post) {
         res.status(404).json({ error: 'Post not found.' });
         return;
       }
       withTransaction(() => {
         if (liked) {
-          const result = database.prepare('INSERT OR IGNORE INTO likes (uid, post_id, created_at) VALUES (?, ?, ?)').run(uid, postId, now());
+          const result = database
+            .prepare('INSERT OR IGNORE INTO likes (uid, post_id, created_at) VALUES (?, ?, ?)')
+            .run(uid, postId, now());
           if (Number(result.changes)) {
-            database.prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?').run(postId);
-            createNotification(uid, post.author_uid, 'like', postId, post.is_encrypted ? 'Encrypted post' : post.content);
+            database
+              .prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?')
+              .run(postId);
+            createNotification(
+              uid,
+              post.author_uid,
+              'like',
+              postId,
+              post.is_encrypted ? 'Encrypted post' : post.content,
+            );
           }
         } else {
-          const result = database.prepare('DELETE FROM likes WHERE uid = ? AND post_id = ?').run(uid, postId);
-          if (Number(result.changes)) database.prepare('UPDATE posts SET likes_count = MAX(0, likes_count - 1) WHERE id = ?').run(postId);
+          const result = database
+            .prepare('DELETE FROM likes WHERE uid = ? AND post_id = ?')
+            .run(uid, postId);
+          if (Number(result.changes))
+            database
+              .prepare('UPDATE posts SET likes_count = MAX(0, likes_count - 1) WHERE id = ?')
+              .run(postId);
         }
       });
       res.json({ ok: true });
@@ -701,16 +859,23 @@ export function createApp() {
     const body = requireObjectBody(req, res);
     if (!body) return;
     try {
-      const uid = req.account!.uid;
+      const uid = authenticatedUid(req);
       const postId = String(req.params.id);
       const bookmarked = readBoolean(body.bookmarked, 'Bookmark state');
-      if (!database.prepare(
-        `SELECT id FROM posts WHERE id = ? AND (visibility = 'public' OR author_uid = ?)`,
-      ).get(postId, req.account!.uid)) {
+      if (
+        !database
+          .prepare(
+            `SELECT id FROM posts WHERE id = ? AND (visibility = 'public' OR author_uid = ?)`,
+          )
+          .get(postId, authenticatedUid(req))
+      ) {
         res.status(404).json({ error: 'Post not found.' });
         return;
       }
-      if (bookmarked) database.prepare('INSERT OR IGNORE INTO bookmarks (uid, post_id, created_at) VALUES (?, ?, ?)').run(uid, postId, now());
+      if (bookmarked)
+        database
+          .prepare('INSERT OR IGNORE INTO bookmarks (uid, post_id, created_at) VALUES (?, ?, ?)')
+          .run(uid, postId, now());
       else database.prepare('DELETE FROM bookmarks WHERE uid = ? AND post_id = ?').run(uid, postId);
       res.json({ ok: true });
     } catch (error) {
@@ -722,27 +887,46 @@ export function createApp() {
     const body = requireObjectBody(req, res);
     if (!body) return;
     try {
-      const uid = req.account!.uid;
+      const uid = authenticatedUid(req);
       const targetUid = requireSafeId(req.params.targetUid);
       const following = readBoolean(body.following, 'Follow state');
-      if (uid === targetUid) throw new RequestValidationError('You cannot follow your own account.');
+      if (uid === targetUid)
+        throw new RequestValidationError('You cannot follow your own account.');
       if (!database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(targetUid)) {
         res.status(404).json({ error: 'Profile not found.' });
         return;
       }
       withTransaction(() => {
         if (following) {
-          const result = database.prepare('INSERT OR IGNORE INTO follows (follower_uid, following_uid, created_at) VALUES (?, ?, ?)').run(uid, targetUid, now());
+          const result = database
+            .prepare(
+              'INSERT OR IGNORE INTO follows (follower_uid, following_uid, created_at) VALUES (?, ?, ?)',
+            )
+            .run(uid, targetUid, now());
           if (Number(result.changes)) {
-            database.prepare('UPDATE profiles SET following_count = following_count + 1 WHERE uid = ?').run(uid);
-            database.prepare('UPDATE profiles SET followers_count = followers_count + 1 WHERE uid = ?').run(targetUid);
+            database
+              .prepare('UPDATE profiles SET following_count = following_count + 1 WHERE uid = ?')
+              .run(uid);
+            database
+              .prepare('UPDATE profiles SET followers_count = followers_count + 1 WHERE uid = ?')
+              .run(targetUid);
             createNotification(uid, targetUid, 'follow');
           }
         } else {
-          const result = database.prepare('DELETE FROM follows WHERE follower_uid = ? AND following_uid = ?').run(uid, targetUid);
+          const result = database
+            .prepare('DELETE FROM follows WHERE follower_uid = ? AND following_uid = ?')
+            .run(uid, targetUid);
           if (Number(result.changes)) {
-            database.prepare('UPDATE profiles SET following_count = MAX(0, following_count - 1) WHERE uid = ?').run(uid);
-            database.prepare('UPDATE profiles SET followers_count = MAX(0, followers_count - 1) WHERE uid = ?').run(targetUid);
+            database
+              .prepare(
+                'UPDATE profiles SET following_count = MAX(0, following_count - 1) WHERE uid = ?',
+              )
+              .run(uid);
+            database
+              .prepare(
+                'UPDATE profiles SET followers_count = MAX(0, followers_count - 1) WHERE uid = ?',
+              )
+              .run(targetUid);
           }
         }
       });
@@ -753,16 +937,21 @@ export function createApp() {
   });
 
   app.get('/api/conversations/:id/messages', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     const convId = String(req.params.id);
-    const conversation = database.prepare('SELECT * FROM conversations WHERE id = ?').get(convId) as
-      | { participant_a: string; participant_b: string }
-      | undefined;
-    if (!conversation || (conversation.participant_a !== uid && conversation.participant_b !== uid)) {
+    const conversation = database
+      .prepare('SELECT * FROM conversations WHERE id = ?')
+      .get(convId) as { participant_a: string; participant_b: string } | undefined;
+    if (
+      !conversation ||
+      (conversation.participant_a !== uid && conversation.participant_b !== uid)
+    ) {
       res.status(404).json({ error: 'Conversation not found.' });
       return;
     }
-    const rows = database.prepare('SELECT * FROM messages WHERE conv_id = ? ORDER BY created_at ASC LIMIT 1000').all(convId) as Record<string, unknown>[];
+    const rows = database
+      .prepare('SELECT * FROM messages WHERE conv_id = ? ORDER BY created_at ASC LIMIT 1000')
+      .all(convId) as Record<string, unknown>[];
     res.json({
       messages: rows.map((row) => ({
         id: row.id,
@@ -780,73 +969,101 @@ export function createApp() {
     });
   });
 
-  app.post('/api/conversations/:peerUid/messages', requireAuth, (req: AuthenticatedRequest, res) => {
-    const body = requireObjectBody(req, res);
-    if (!body) return;
-    try {
-      const senderUid = req.account!.uid;
-      const recipientUid = requireSafeId(req.params.peerUid);
-      if (recipientUid === senderUid) throw new RequestValidationError('Cannot start a conversation with yourself.');
-      const ciphertext = readString(body.ciphertext, 8192, 'Encrypted message', true);
-      const iv = readString(body.iv, 8192, 'Message IV', true);
-      const sender = database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(senderUid);
-      const recipient = database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(recipientUid);
-      if (!sender || !recipient) {
-        res.status(404).json({ error: 'Profile not found.' });
-        return;
-      }
-      const [participantA, participantB] = senderUid < recipientUid ? [senderUid, recipientUid] : [recipientUid, senderUid];
-      const convId = `${participantA}_${participantB}`;
-      const mediaType = readString(body.mediaType ?? 'none', 16, 'Media type');
-      if (!['none', 'image', 'audio', 'video'].includes(mediaType)) throw new RequestValidationError('Media type is invalid.');
-      const messageId = crypto.randomUUID().replace(/-/g, '');
-      const timestamp = now();
-      withTransaction(() => {
-        database.prepare(
-          `INSERT INTO conversations (id, participant_a, participant_b, created_at, updated_at)
+  app.post(
+    '/api/conversations/:peerUid/messages',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const body = requireObjectBody(req, res);
+      if (!body) return;
+      try {
+        const senderUid = authenticatedUid(req);
+        const recipientUid = requireSafeId(req.params.peerUid);
+        if (recipientUid === senderUid)
+          throw new RequestValidationError('Cannot start a conversation with yourself.');
+        const ciphertext = readString(body.ciphertext, 8192, 'Encrypted message', true);
+        const iv = readString(body.iv, 8192, 'Message IV', true);
+        const sender = database.prepare('SELECT uid FROM profiles WHERE uid = ?').get(senderUid);
+        const recipient = database
+          .prepare('SELECT uid FROM profiles WHERE uid = ?')
+          .get(recipientUid);
+        if (!sender || !recipient) {
+          res.status(404).json({ error: 'Profile not found.' });
+          return;
+        }
+        const [participantA, participantB] =
+          senderUid < recipientUid ? [senderUid, recipientUid] : [recipientUid, senderUid];
+        const convId = `${participantA}_${participantB}`;
+        const mediaType = readString(body.mediaType ?? 'none', 16, 'Media type');
+        if (!['none', 'image', 'audio', 'video'].includes(mediaType))
+          throw new RequestValidationError('Media type is invalid.');
+        const messageId = crypto.randomUUID().replace(/-/g, '');
+        const timestamp = now();
+        withTransaction(() => {
+          database
+            .prepare(
+              `INSERT INTO conversations (id, participant_a, participant_b, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(id) DO NOTHING`,
-        ).run(convId, participantA, participantB, timestamp, timestamp);
-        database.prepare(
-          `INSERT INTO messages
+            )
+            .run(convId, participantA, participantB, timestamp, timestamp);
+          database
+            .prepare(
+              `INSERT INTO messages
             (id, conv_id, sender_uid, recipient_uid, ciphertext, iv, media_url, media_type, media_name, media_iv, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          messageId, convId, senderUid, recipientUid, ciphertext, iv,
-          readString(body.mediaUrl ?? '', 1000, 'Media URL'),
-          mediaType,
-          readString(body.mediaName ?? '', 120, 'Media name'),
-          readString(body.mediaIv ?? '', 128, 'Media IV'), timestamp,
-        );
-        database.prepare(
-          `UPDATE conversations SET last_message_ciphertext = ?, last_message_iv = ?, last_sender_uid = ?, updated_at = ? WHERE id = ?`,
-        ).run(ciphertext.slice(0, 2048), iv, senderUid, timestamp, convId);
-        createNotification(senderUid, recipientUid, 'dm');
-      });
-      res.status(201).json({ id: messageId, convId });
-    } catch (error) {
-      handleValidationError(res, error);
-    }
-  });
+            )
+            .run(
+              messageId,
+              convId,
+              senderUid,
+              recipientUid,
+              ciphertext,
+              iv,
+              readString(body.mediaUrl ?? '', 1000, 'Media URL'),
+              mediaType,
+              readString(body.mediaName ?? '', 120, 'Media name'),
+              readString(body.mediaIv ?? '', 128, 'Media IV'),
+              timestamp,
+            );
+          database
+            .prepare(
+              `UPDATE conversations SET last_message_ciphertext = ?, last_message_iv = ?, last_sender_uid = ?, updated_at = ? WHERE id = ?`,
+            )
+            .run(ciphertext.slice(0, 2048), iv, senderUid, timestamp, convId);
+          createNotification(senderUid, recipientUid, 'dm');
+        });
+        res.status(201).json({ id: messageId, convId });
+      } catch (error) {
+        handleValidationError(res, error);
+      }
+    },
+  );
 
-  app.delete('/api/conversations/:convId/messages/:messageId', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
-    const result = database
-      .prepare('DELETE FROM messages WHERE conv_id = ? AND id = ? AND sender_uid = ?')
-      .run(String(req.params.convId), String(req.params.messageId), uid);
-    if (!Number(result.changes)) {
-      res.status(404).json({ error: 'Message not found.' });
-      return;
-    }
-    res.json({ deleted: true });
-  });
+  app.delete(
+    '/api/conversations/:convId/messages/:messageId',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const uid = authenticatedUid(req);
+      const result = database
+        .prepare('DELETE FROM messages WHERE conv_id = ? AND id = ? AND sender_uid = ?')
+        .run(String(req.params.convId), String(req.params.messageId), uid);
+      if (!Number(result.changes)) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
+      res.json({ deleted: true });
+    },
+  );
 
   app.patch('/api/notifications/:id', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
     if (!body) return;
     try {
-      if (readBoolean(body.read, 'Read state') !== true) throw new RequestValidationError('Invalid read state.');
-      database.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND recipient_uid = ?').run(String(req.params.id), req.account!.uid);
+      if (readBoolean(body.read, 'Read state') !== true)
+        throw new RequestValidationError('Invalid read state.');
+      database
+        .prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND recipient_uid = ?')
+        .run(String(req.params.id), authenticatedUid(req));
       res.json({ ok: true });
     } catch (error) {
       handleValidationError(res, error);
@@ -854,24 +1071,35 @@ export function createApp() {
   });
 
   app.patch('/api/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res) => {
-    database.prepare('UPDATE notifications SET is_read = 1 WHERE recipient_uid = ?').run(req.account!.uid);
+    database
+      .prepare('UPDATE notifications SET is_read = 1 WHERE recipient_uid = ?')
+      .run(authenticatedUid(req));
     res.json({ ok: true });
   });
 
   app.get('/api/account/export', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
-    const posts = database.prepare('SELECT * FROM posts WHERE author_uid = ? ORDER BY created_at DESC').all(uid) as Record<string, unknown>[];
-    const bookmarks = database.prepare('SELECT post_id, created_at FROM bookmarks WHERE uid = ?').all(uid);
+    const uid = authenticatedUid(req);
+    const posts = database
+      .prepare('SELECT * FROM posts WHERE author_uid = ? ORDER BY created_at DESC')
+      .all(uid) as Record<string, unknown>[];
+    const bookmarks = database
+      .prepare('SELECT post_id, created_at FROM bookmarks WHERE uid = ?')
+      .all(uid);
     const conversations = database
       .prepare('SELECT * FROM conversations WHERE participant_a = ? OR participant_b = ?')
       .all(uid, uid) as {
-        id: string;
-        participant_a: string;
-        participant_b: string;
-      }[];
+      id: string;
+      participant_a: string;
+      participant_b: string;
+    }[];
     const directMessages = conversations.map((conversation) => {
-      const rows = database.prepare('SELECT * FROM messages WHERE conv_id = ? ORDER BY created_at ASC').all(conversation.id) as Record<string, unknown>[];
-      const peerUid = conversation.participant_a === uid ? conversation.participant_b : conversation.participant_a;
+      const rows = database
+        .prepare('SELECT * FROM messages WHERE conv_id = ? ORDER BY created_at ASC')
+        .all(conversation.id) as Record<string, unknown>[];
+      const peerUid =
+        conversation.participant_a === uid
+          ? conversation.participant_b
+          : conversation.participant_a;
       const peer = getProfile(peerUid);
       return {
         conversationId: conversation.id,
@@ -892,46 +1120,64 @@ export function createApp() {
   });
 
   app.delete('/api/account', requireAuth, (req: AuthenticatedRequest, res) => {
-    const uid = req.account!.uid;
+    const uid = authenticatedUid(req);
     withTransaction(() => database.prepare('DELETE FROM accounts WHERE uid = ?').run(uid));
     fs.rmSync(getUserMediaDir(uid), { recursive: true, force: true });
     revokeSession(parseCookies(req.headers.cookie).get(SESSION_COOKIE));
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+    );
     res.json({ deleted: true });
   });
 
-  app.post('/api/media', requireAuth, express.raw({ type: '*/*', limit: '26mb' }), (req: AuthenticatedRequest, res) => {
-    const rawMime = String(req.headers['x-mime-type'] || req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-    const rule = ALLOWED_MIMES[rawMime];
-    if (!rule) {
-      res.status(400).json({ error: 'Unsupported media format.' });
-      return;
-    }
-    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (!buffer.length) {
-      res.status(400).json({ error: 'Empty media payload.' });
-      return;
-    }
-    if (buffer.length > rule.maxBytes) {
-      res.status(413).json({ error: `File exceeds the ${Math.round(rule.maxBytes / (1024 * 1024))} MB limit.` });
-      return;
-    }
-    const uid = req.account!.uid;
-    const fileId = crypto.randomUUID().replace(/-/g, '');
-    const userDir = getUserMediaDir(uid);
-    fs.mkdirSync(userDir, { recursive: true });
-    const filePath = safeMediaPath(uid, fileId);
-    const metaPath = safeMediaPath(uid, `${fileId}_meta`);
-    if (!filePath || !metaPath) {
-      res.status(400).json({ error: 'Invalid media path.' });
-      return;
-    }
-    fs.writeFileSync(filePath, buffer, { flag: 'wx', mode: 0o600 });
-    fs.writeFileSync(metaPath, JSON.stringify({ mimeType: rawMime, size: buffer.length }), { flag: 'wx', mode: 0o600 });
-    res.status(201).json({ url: `/api/media/${uid}/${fileId}`, size: buffer.length, mimeType: rawMime });
-  });
+  app.post(
+    '/api/media',
+    requireAuth,
+    express.raw({ type: '*/*', limit: '26mb' }),
+    (req: AuthenticatedRequest, res) => {
+      const rawMime = String(req.headers['x-mime-type'] || req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const rule = ALLOWED_MIMES[rawMime];
+      if (!rule) {
+        res.status(400).json({ error: 'Unsupported media format.' });
+        return;
+      }
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (!buffer.length) {
+        res.status(400).json({ error: 'Empty media payload.' });
+        return;
+      }
+      if (buffer.length > rule.maxBytes) {
+        res.status(413).json({
+          error: `File exceeds the ${Math.round(rule.maxBytes / (1024 * 1024))} MB limit.`,
+        });
+        return;
+      }
+      const uid = authenticatedUid(req);
+      const fileId = crypto.randomUUID().replace(/-/g, '');
+      const userDir = getUserMediaDir(uid);
+      fs.mkdirSync(userDir, { recursive: true });
+      const filePath = safeMediaPath(uid, fileId);
+      const metaPath = safeMediaPath(uid, `${fileId}_meta`);
+      if (!filePath || !metaPath) {
+        res.status(400).json({ error: 'Invalid media path.' });
+        return;
+      }
+      fs.writeFileSync(filePath, buffer, { flag: 'wx', mode: 0o600 });
+      fs.writeFileSync(metaPath, JSON.stringify({ mimeType: rawMime, size: buffer.length }), {
+        flag: 'wx',
+        mode: 0o600,
+      });
+      res
+        .status(201)
+        .json({ url: `/api/media/${uid}/${fileId}`, size: buffer.length, mimeType: rawMime });
+    },
+  );
 
-  app.get('/api/media/:uid/:fileId', (req, res) => {
+  app.get('/api/media/:uid/:fileId', requireAuth, (req, res) => {
     const uid = String(req.params.uid);
     const fileId = String(req.params.fileId);
     const filePath = safeMediaPath(uid, fileId);
@@ -956,12 +1202,13 @@ export function createApp() {
   });
 
   app.delete('/api/media/:uid/:fileId', requireAuth, (req: AuthenticatedRequest, res) => {
-    if (String(req.params.uid) !== req.account!.uid) {
+    const uid = authenticatedUid(req);
+    if (String(req.params.uid) !== uid) {
       res.status(403).json({ error: 'Forbidden.' });
       return;
     }
-    const filePath = safeMediaPath(req.account!.uid, String(req.params.fileId));
-    const metaPath = safeMediaPath(req.account!.uid, `${String(req.params.fileId)}_meta`);
+    const filePath = safeMediaPath(uid, String(req.params.fileId));
+    const metaPath = safeMediaPath(uid, `${String(req.params.fileId)}_meta`);
     if (!filePath || !metaPath) {
       res.status(400).json({ error: 'Invalid media path.' });
       return;
@@ -972,7 +1219,7 @@ export function createApp() {
   });
 
   app.delete('/api/account-media', requireAuth, (req: AuthenticatedRequest, res) => {
-    fs.rmSync(getUserMediaDir(req.account!.uid), { recursive: true, force: true });
+    fs.rmSync(getUserMediaDir(authenticatedUid(req)), { recursive: true, force: true });
     res.json({ purged: true });
   });
 
@@ -987,10 +1234,12 @@ export function createApp() {
       const page = await fetchLinkPage(parsedUrl);
       const html = page.html;
       const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-      const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i) ||
-                        html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
-      const imageMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i) ||
-                        html.match(/<meta\s+name=["']image["']\s+content=["']([^"']+)["']/i);
+      const descMatch =
+        html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i) ||
+        html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
+      const imageMatch =
+        html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i) ||
+        html.match(/<meta\s+name=["']image["']\s+content=["']([^"']+)["']/i);
 
       let image = '';
       if (imageMatch?.[1]) {
@@ -1022,7 +1271,10 @@ async function startServer() {
   const socketsByUid = new Map<string, Set<WebSocket>>();
 
   const broadcastPresence = () => {
-    const payload = JSON.stringify({ type: 'presence', onlineUids: Array.from(socketsByUid.keys()) });
+    const payload = JSON.stringify({
+      type: 'presence',
+      onlineUids: Array.from(socketsByUid.keys()),
+    });
     for (const clients of socketsByUid.values()) {
       for (const client of clients) if (client.readyState === WebSocket.OPEN) client.send(payload);
     }
@@ -1095,12 +1347,23 @@ async function startServer() {
       }
       try {
         const message = JSON.parse(raw.toString()) as Record<string, unknown>;
-        if (message.type === 'typing' && typeof message.recipientUid === 'string' && typeof message.convId === 'string') {
+        if (
+          message.type === 'typing' &&
+          typeof message.recipientUid === 'string' &&
+          typeof message.convId === 'string'
+        ) {
           const conversation = database
             .prepare('SELECT participant_a, participant_b FROM conversations WHERE id = ?')
             .get(message.convId) as { participant_a: string; participant_b: string } | undefined;
-          if (!conversation || ![conversation.participant_a, conversation.participant_b].includes(uid)) return;
-          const recipientUid = conversation.participant_a === uid ? conversation.participant_b : conversation.participant_a;
+          if (
+            !conversation ||
+            ![conversation.participant_a, conversation.participant_b].includes(uid)
+          )
+            return;
+          const recipientUid =
+            conversation.participant_a === uid
+              ? conversation.participant_b
+              : conversation.participant_a;
           if (message.recipientUid !== recipientUid) return;
           sendToUser(recipientUid, {
             type: 'typing',
@@ -1108,12 +1371,18 @@ async function startServer() {
             senderUid: uid,
             isTyping: message.isTyping === true,
           });
-        } else if (message.type === 'notify' && typeof message.recipientUid === 'string' && typeof message.notifType === 'string') {
-          const recentNotification = database.prepare(
-            `SELECT id FROM notifications
+        } else if (
+          message.type === 'notify' &&
+          typeof message.recipientUid === 'string' &&
+          typeof message.notifType === 'string'
+        ) {
+          const recentNotification = database
+            .prepare(
+              `SELECT id FROM notifications
              WHERE actor_uid = ? AND recipient_uid = ? AND type = ? AND created_at >= ?
              ORDER BY created_at DESC LIMIT 1`,
-          ).get(uid, message.recipientUid, message.notifType, now() - 30_000);
+            )
+            .get(uid, message.recipientUid, message.notifType, now() - 30_000);
           if (!recentNotification) return;
           const profile = getProfile(uid);
           sendToUser(message.recipientUid, {
@@ -1162,4 +1431,3 @@ if (process.env.NODE_ENV !== 'test') {
     process.exitCode = 1;
   });
 }
-

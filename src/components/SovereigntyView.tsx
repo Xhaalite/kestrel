@@ -139,7 +139,9 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
       const res = await rotateIdentityKeys(profile, privateKey, newPassphrase);
       onKeysRotated(res.profile, res.vault, res.privateKey);
       setNewPassphrase('');
-      setStatusMessage(`Hybrid ML-KEM-768 + X25519 identity rotated. New fingerprint: ${res.profile.keyFingerprint}`);
+      setStatusMessage(
+        `Hybrid ML-KEM-768 + X25519 identity rotated. New fingerprint: ${res.profile.keyFingerprint}`,
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Key rotation failed.');
     } finally {
@@ -170,7 +172,8 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
           </h2>
         </div>
         <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-          You retain complete ownership of your keys, personal metadata, encrypted messages, and media files.
+          You retain complete ownership of your keys, personal metadata, encrypted messages, and
+          media files.
         </p>
         {statusMessage && (
           <p className="mt-3 text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -178,9 +181,7 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
           </p>
         )}
         {errorMessage && (
-          <p className="mt-3 text-xs font-medium text-red-600 dark:text-red-400">
-            {errorMessage}
-          </p>
+          <p className="mt-3 text-xs font-medium text-red-600 dark:text-red-400">{errorMessage}</p>
         )}
       </div>
 
@@ -345,7 +346,12 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
           <h3 className="text-sm font-semibold">Permanent Account Erasure</h3>
         </div>
         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-          Permanently delete your profile, private cryptographic vault, posts, bookmarks, follow links, notifications, and uploaded media blobs. Type <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">DELETE MY ACCOUNT</span> to confirm.
+          Permanently delete your profile, private cryptographic vault, posts, bookmarks, follow
+          links, notifications, and uploaded media blobs. Type{' '}
+          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+            DELETE MY ACCOUNT
+          </span>{' '}
+          to confirm.
         </p>
         <div className="flex flex-col sm:flex-row gap-2.5">
           <input

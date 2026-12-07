@@ -6,10 +6,23 @@ import { fetchLinkPage, isPublicAddress } from '../server/linkMetadata.ts';
 
 test('only globally routable address ranges are accepted', () => {
   for (const address of [
-    '0.1.2.3', '10.0.0.1', '100.64.0.1', '127.0.0.2', '169.254.169.254',
-    '172.16.0.1', '192.168.1.1', '198.18.0.1', '224.0.0.1',
-    '::1', '::ffff:8.8.8.8', 'fc00::1', 'fe80::1', '2001:db8::1', '2002::1',
-  ]) assert.equal(isPublicAddress(address), false, address);
+    '0.1.2.3',
+    '10.0.0.1',
+    '100.64.0.1',
+    '127.0.0.2',
+    '169.254.169.254',
+    '172.16.0.1',
+    '192.168.1.1',
+    '198.18.0.1',
+    '224.0.0.1',
+    '::1',
+    '::ffff:8.8.8.8',
+    'fc00::1',
+    'fe80::1',
+    '2001:db8::1',
+    '2002::1',
+  ])
+    assert.equal(isPublicAddress(address), false, address);
   for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) {
     assert.equal(isPublicAddress(address), true, address);
   }
@@ -63,9 +76,12 @@ test('public redirects are followed with a freshly pinned destination', async (t
   t.mock.method(http, 'get', (url, options, callback) => {
     options.lookup(url.hostname, {}, (_error, address) => destinations.push(address));
     const request = new PassThrough();
-    const response = Object.assign(new PassThrough(), url.hostname === '8.8.8.8'
-      ? { statusCode: 302, headers: { location: 'http://1.1.1.1/page' } }
-      : { statusCode: 200, headers: { 'content-type': 'text/html' } });
+    const response = Object.assign(
+      new PassThrough(),
+      url.hostname === '8.8.8.8'
+        ? { statusCode: 302, headers: { location: 'http://1.1.1.1/page' } }
+        : { statusCode: 200, headers: { 'content-type': 'text/html' } },
+    );
     process.nextTick(() => {
       callback(response);
       response.end('<title>Redirected</title>');

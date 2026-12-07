@@ -3,12 +3,12 @@ services:
     build:
       context: .
     ports:
-      - "${PORT:-3000}:${PORT:-3000}"
+      - '${PORT:-3000}:${PORT:-3000}'
     environment:
       NODE_ENV: production
-      PORT: "${PORT:-3000}"
+      PORT: '${PORT:-3000}'
       DATABASE_PATH: /data/kestrel.sqlite
-      APP_ORIGIN: "${APP_ORIGIN:-}"
+      APP_ORIGIN: '${APP_ORIGIN:-}'
     volumes:
       - kestrel-data:/data
       - kestrel-uploads:/app/uploads

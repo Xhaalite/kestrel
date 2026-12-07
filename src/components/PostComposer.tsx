@@ -196,11 +196,17 @@ export const PostComposer: React.FC<PostComposerProps> = ({
                 <X className="w-4 h-4" />
               </button>
               {mediaFile.type.startsWith('image/') && (
-                <img src={mediaPreview} alt="Upload preview" className="w-full max-h-64 object-cover" />
+                <img
+                  src={mediaPreview}
+                  alt="Upload preview"
+                  className="w-full max-h-64 object-cover"
+                />
               )}
               {mediaFile.type.startsWith('audio/') && (
                 <div className="p-3">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mb-2 truncate">{mediaFile.name}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mb-2 truncate">
+                    {mediaFile.name}
+                  </p>
                   <audio controls src={mediaPreview} className="w-full h-9" />
                 </div>
               )}
@@ -212,10 +218,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({
 
           {linkMetadata && (
             <div className="mt-2">
-              <LinkPreview
-                metadata={linkMetadata}
-                onRemove={() => setLinkMetadata(null)}
-              />
+              <LinkPreview metadata={linkMetadata} onRemove={() => setLinkMetadata(null)} />
             </div>
           )}
 
@@ -225,9 +228,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({
             </div>
           )}
 
-          {error && (
-            <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>
-          )}
+          {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
 
           <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1">
@@ -276,7 +277,11 @@ export const PostComposer: React.FC<PostComposerProps> = ({
                 type="button"
                 onClick={() => setEncryptPost((v) => !v)}
                 disabled={!vaultUnlocked}
-                title={vaultUnlocked ? 'Toggle private E2EE encryption' : 'Unlock Vault to encrypt private posts'}
+                title={
+                  vaultUnlocked
+                    ? 'Toggle private E2EE encryption'
+                    : 'Unlock Vault to encrypt private posts'
+                }
                 className={`ml-1 px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   encryptPost
                     ? 'bg-blue-600/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
@@ -337,10 +342,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({
       </div>
 
       {showEmojiBoard && (
-        <EmojiBoard
-          onEmojiSelect={handleEmojiSelect}
-          onClose={() => setShowEmojiBoard(false)}
-        />
+        <EmojiBoard onEmojiSelect={handleEmojiSelect} onClose={() => setShowEmojiBoard(false)} />
       )}
     </form>
   );

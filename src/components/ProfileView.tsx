@@ -1,18 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Camera, Lock, MessageSquare, Pencil } from 'lucide-react';
-import {
-  deleteRemoteMedia,
-  uploadMediaFile,
-  validateMediaFile,
-} from '../lib/media';
+import { deleteRemoteMedia, uploadMediaFile, validateMediaFile } from '../lib/media';
 import { updateUserProfile } from '../lib/socialApi';
 import type { IdentityPrivateKey } from '../lib/hybridCrypto';
-import {
-  MAX_BIO_LENGTH,
-  MAX_DISPLAY_NAME_LENGTH,
-  type PostItem,
-  type UserProfile,
-} from '../types';
+import { MAX_BIO_LENGTH, MAX_DISPLAY_NAME_LENGTH, type PostItem, type UserProfile } from '../types';
 import { PostCard } from './PostCard';
 
 interface ProfileViewProps {
@@ -59,9 +50,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onProfileUpdated,
 }) => {
   const isOwner = viewedUser.uid === currentUser.uid;
-  const [subTab, setSubTab] = useState<'posts' | 'media' | 'encrypted'>(
-    'posts',
-  );
+  const [subTab, setSubTab] = useState<'posts' | 'media' | 'encrypted'>('posts');
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState(viewedUser.displayName);
   const [handle, setHandle] = useState(viewedUser.handle);
@@ -93,17 +82,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setError(null);
     const validation = validateMediaFile(file);
     if (!validation.ok || validation.mediaType !== 'image') {
-      setError(
-        validation.ok ? 'Please select an image file.' : validation.error,
-      );
+      setError(validation.ok ? 'Please select an image file.' : validation.error);
       input.value = '';
       return;
     }
-    if (
-      !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(
-        file.type,
-      )
-    ) {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
       setError('Choose a JPEG, PNG, WebP, or GIF image.');
       input.value = '';
       return;
@@ -155,22 +138,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
       const cleanupList = Array.from(cleanupUrls);
       if (cleanupList.length > 0) {
-        const cleanupResults = await Promise.allSettled(
-          cleanupList.map(deleteRemoteMedia),
-        );
+        const cleanupResults = await Promise.allSettled(cleanupList.map(deleteRemoteMedia));
         cleanupResults.forEach((result, index) => {
           if (result.status === 'fulfilled') pendingUploadsRef.current.delete(cleanupList[index]);
         });
         if (cleanupResults.some((result) => result.status === 'rejected')) {
-          setError(
-            'Profile saved, but an unused image could not be removed from storage.',
-          );
+          setError('Profile saved, but an unused image could not be removed from storage.');
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to update profile.',
-      );
+      setError(err instanceof Error ? err.message : 'Failed to update profile.');
     } finally {
       setSaving(false);
     }
@@ -181,13 +158,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const pending = Array.from(pendingUploadsRef.current);
     const results = await Promise.allSettled(pending.map(deleteRemoteMedia));
     results.forEach((result, index) => {
-      if (result.status === 'fulfilled')
-        pendingUploadsRef.current.delete(pending[index]);
+      if (result.status === 'fulfilled') pendingUploadsRef.current.delete(pending[index]);
     });
     if (results.some((result) => result.status === 'rejected')) {
-      setError(
-        'Could not remove a temporary image upload. Try cancelling again.',
-      );
+      setError('Could not remove a temporary image upload. Try cancelling again.');
       return;
     }
     setDisplayName(viewedUser.displayName);
@@ -201,38 +175,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   return (
     <div>
       {/* Banner */}
-      <div className='h-36 sm:h-44 bg-gradient-to-r from-slate-200 via-slate-100 to-blue-100 dark:from-slate-900 dark:via-slate-800 dark:to-blue-950 relative overflow-hidden'>
+      <div className="h-36 sm:h-44 bg-gradient-to-r from-slate-200 via-slate-100 to-blue-100 dark:from-slate-900 dark:via-slate-800 dark:to-blue-950 relative overflow-hidden">
         {(editing && isOwner ? bannerUrl : viewedUser.bannerUrl) && (
           <img
             src={editing && isOwner ? bannerUrl : viewedUser.bannerUrl}
-            alt='Profile banner'
-            referrerPolicy='no-referrer'
-            className='w-full h-full object-cover'
+            alt="Profile banner"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
           />
         )}
       </div>
 
       {/* Header & Stats */}
-      <div className='px-4 pb-4 border-b border-slate-200 dark:border-slate-800'>
-        <div className='flex items-end justify-between -mt-10 sm:-mt-12'>
-          <div className='-mt-12 sm:-mt-16 w-20 h-20 sm:w-24 sm:h-24 relative z-10 shrink-0 rounded-full border-4 border-white dark:border-[#090D16] overflow-hidden bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-2xl font-bold text-slate-700 dark:text-slate-200'>
+      <div className="px-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-end justify-between -mt-10 sm:-mt-12">
+          <div className="-mt-12 sm:-mt-16 w-20 h-20 sm:w-24 sm:h-24 relative z-10 shrink-0 rounded-full border-4 border-white dark:border-[#090D16] overflow-hidden bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-2xl font-bold text-slate-700 dark:text-slate-200">
             {(editing && isOwner ? avatarUrl : viewedUser.avatarUrl) ? (
               <img
                 src={editing && isOwner ? avatarUrl : viewedUser.avatarUrl}
                 alt={viewedUser.displayName}
-                referrerPolicy='no-referrer'
-                className='w-full h-full object-cover'
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
               />
             ) : (
               viewedUser.displayName.slice(0, 1).toUpperCase()
             )}
           </div>
 
-          <div className='flex items-center gap-2 pt-12'>
+          <div className="flex items-center gap-2 pt-12">
             {isOwner ? (
-              <div className='flex flex-wrap items-center gap-3'>
+              <div className="flex flex-wrap items-center gap-3">
                 <button
-                  type='button'
+                  type="button"
                   onClick={() => {
                     if (editing) {
                       void handleCancelEdit();
@@ -246,24 +220,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     setError(null);
                     setEditing(true);
                   }}
-                  className='px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5'
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
                 >
-                  <Pencil className='w-3.5 h-3.5' />
+                  <Pencil className="w-3.5 h-3.5" />
                   <span>{editing ? 'Close Editor' : 'Edit Profile'}</span>
                 </button>
               </div>
             ) : (
               <>
                 <button
-                  type='button'
+                  type="button"
                   onClick={() => onStartDm(viewedUser.uid)}
-                  className='px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5'
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
                 >
-                  <MessageSquare className='w-3.5 h-3.5' />
+                  <MessageSquare className="w-3.5 h-3.5" />
                   <span>Message</span>
                 </button>
                 <button
-                  type='button'
+                  type="button"
                   onClick={() => void onToggleFollow(viewedUser)}
                   className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
                     isFollowing
@@ -278,48 +252,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
 
-        <div className='mt-3'>
-          <h2 className='font-display text-xl font-bold text-slate-900 dark:text-slate-100'>
+        <div className="mt-3">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
             {viewedUser.displayName}
           </h2>
-          <p className='text-sm text-slate-500 dark:text-slate-400'>
-            @{viewedUser.handle}
-          </p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">@{viewedUser.handle}</p>
           {viewedUser.bio && (
-            <p className='mt-2.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed'>
+            <p className="mt-2.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               {viewedUser.bio}
             </p>
           )}
-          <div className='mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400'>
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
             <span>
-              <strong className='font-mono tabular-nums text-slate-900 dark:text-slate-100'>
+              <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
                 {viewedUser.followingCount}
               </strong>{' '}
               Following
             </span>
             <span>
-              <strong className='font-mono tabular-nums text-slate-900 dark:text-slate-100'>
+              <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
                 {viewedUser.followersCount}
               </strong>{' '}
               Followers
             </span>
             <span>
-              <strong className='font-mono tabular-nums text-slate-900 dark:text-slate-100'>
+              <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
                 {viewedUser.postsCount}
               </strong>{' '}
               Posts
             </span>
-            <span className='font-mono text-[11px] text-slate-400'>
+            <span className="font-mono text-[11px] text-slate-400">
               Key {viewedUser.keyFingerprint.slice(0, 14)}
             </span>
           </div>
         </div>
 
         {error && (
-          <p
-            role='alert'
-            className='mt-3 text-xs text-red-600 dark:text-red-400'
-          >
+          <p role="alert" className="mt-3 text-xs text-red-600 dark:text-red-400">
             {error}
           </p>
         )}
@@ -327,99 +296,97 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {editing && isOwner && (
           <form
             onSubmit={handleSaveProfile}
-            className='mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 space-y-3'
+            className="mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 space-y-3"
           >
-            <div className='flex flex-wrap items-center gap-3'>
+            <div className="flex flex-wrap items-center gap-3">
               <input
                 ref={avatarInputRef}
-                type='file'
-                accept='image/jpeg,image/png,image/webp,image/gif'
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={(e) => void handleImageUpload(e, 'avatar')}
-                className='hidden'
+                className="hidden"
               />
               <input
                 ref={bannerInputRef}
-                type='file'
-                accept='image/jpeg,image/png,image/webp,image/gif'
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={(e) => void handleImageUpload(e, 'banner')}
-                className='hidden'
+                className="hidden"
               />
               <button
-                type='button'
+                type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={uploading || saving}
-                className='px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5'
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5"
               >
-                <Camera className='w-3.5 h-3.5' />
+                <Camera className="w-3.5 h-3.5" />
                 <span>Upload Avatar</span>
               </button>
               {avatarUrl && (
                 <button
-                  type='button'
+                  type="button"
                   onClick={() => setAvatarUrl('')}
                   disabled={uploading || saving}
-                  className='text-xs text-red-600 disabled:opacity-50'
+                  className="text-xs text-red-600 disabled:opacity-50"
                 >
                   Remove avatar
                 </button>
               )}
               <button
-                type='button'
+                type="button"
                 onClick={() => bannerInputRef.current?.click()}
                 disabled={uploading || saving}
-                className='px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5'
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5"
               >
-                <Camera className='w-3.5 h-3.5' />
+                <Camera className="w-3.5 h-3.5" />
                 <span>Upload Banner</span>
               </button>
               {bannerUrl && (
                 <button
-                  type='button'
+                  type="button"
                   onClick={() => setBannerUrl('')}
                   disabled={uploading || saving}
-                  className='text-xs text-red-600 disabled:opacity-50'
+                  className="text-xs text-red-600 disabled:opacity-50"
                 >
                   Remove banner
                 </button>
               )}
             </div>
 
-            <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className='block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Display name
                 </label>
                 <input
-                  type='text'
+                  type="text"
                   required
                   maxLength={MAX_DISPLAY_NAME_LENGTH}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className='w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className='block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Handle
                 </label>
                 <input
-                  type='text'
+                  type="text"
                   required
                   minLength={3}
                   maxLength={30}
                   value={handle}
                   onChange={(e) =>
-                    setHandle(
-                      e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''),
-                    )
+                    setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                   }
-                  className='w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
 
             <div>
-              <label className='block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Bio ({bio.length}/{MAX_BIO_LENGTH})
               </label>
               <textarea
@@ -427,29 +394,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 maxLength={MAX_BIO_LENGTH}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                className='w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               />
             </div>
 
-            <div className='flex justify-end gap-2'>
+            <div className="flex justify-end gap-2">
               <button
-                type='button'
+                type="button"
                 onClick={() => void handleCancelEdit()}
                 disabled={saving || uploading}
-                className='px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-300'
+                className="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-300"
               >
                 Cancel
               </button>
               <button
-                type='submit'
+                type="submit"
                 disabled={saving || uploading}
-                className='px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50'
+                className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {uploading
-                  ? 'Uploading image...'
-                  : saving
-                    ? 'Saving...'
-                    : 'Save Changes'}
+                {uploading ? 'Uploading image...' : saving ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>
@@ -457,9 +420,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* Sub-Tabs */}
-      <div className='flex border-b border-slate-200 dark:border-slate-800 text-xs font-semibold'>
+      <div className="flex border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
         <button
-          type='button'
+          type="button"
           onClick={() => setSubTab('posts')}
           className={`flex-1 py-3 text-center transition-colors ${
             subTab === 'posts'
@@ -470,7 +433,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           Posts
         </button>
         <button
-          type='button'
+          type="button"
           onClick={() => setSubTab('media')}
           className={`flex-1 py-3 text-center transition-colors ${
             subTab === 'media'
@@ -482,7 +445,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </button>
         {isOwner && (
           <button
-            type='button'
+            type="button"
             onClick={() => setSubTab('encrypted')}
             className={`flex-1 py-3 text-center transition-colors flex items-center justify-center gap-1 ${
               subTab === 'encrypted'
@@ -490,14 +453,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            <Lock className='w-3.5 h-3.5' />
+            <Lock className="w-3.5 h-3.5" />
             <span>Private E2EE</span>
           </button>
         )}
       </div>
 
       {userPosts.length === 0 ? (
-        <div className='p-8 text-center text-sm text-slate-500 dark:text-slate-400'>
+        <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           No posts in this view yet.
         </div>
       ) : (

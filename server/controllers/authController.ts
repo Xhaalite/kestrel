@@ -32,9 +32,10 @@ function setSessionCookie(res: Response, token: string): void {
 }
 
 export async function register(req: Request, res: Response): Promise<void> {
-  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
-    ? req.body as { email?: unknown; password?: unknown }
-    : {};
+  const body =
+    req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? (req.body as { email?: unknown; password?: unknown })
+      : {};
   const { email, password } = body;
   if (
     typeof email !== 'string' ||
@@ -44,7 +45,9 @@ export async function register(req: Request, res: Response): Promise<void> {
     password.length < 12 ||
     password.length > 1024
   ) {
-    res.status(400).json({ error: 'Enter a valid email address and a password of at least 12 characters.' });
+    res
+      .status(400)
+      .json({ error: 'Enter a valid email address and a password of at least 12 characters.' });
     return;
   }
   try {
@@ -52,7 +55,10 @@ export async function register(req: Request, res: Response): Promise<void> {
     setSessionCookie(res, createSession(account.uid));
     res.status(201).json({ user: account });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: accounts.email')) {
+    if (
+      error instanceof Error &&
+      error.message.includes('UNIQUE constraint failed: accounts.email')
+    ) {
       res.status(409).json({ error: 'An account with that email already exists.' });
       return;
     }
@@ -61,9 +67,10 @@ export async function register(req: Request, res: Response): Promise<void> {
 }
 
 export async function login(req: Request, res: Response): Promise<void> {
-  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
-    ? req.body as { email?: unknown; password?: unknown }
-    : {};
+  const body =
+    req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? (req.body as { email?: unknown; password?: unknown })
+      : {};
   const { email, password } = body;
   if (
     typeof email !== 'string' ||
@@ -101,4 +108,3 @@ export function logout(req: Request, res: Response): void {
   );
   res.status(204).end();
 }
-

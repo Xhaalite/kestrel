@@ -18,12 +18,7 @@ import {
   formatConversationId,
   sendEncryptedDirectMessage,
 } from '../lib/socialApi';
-import type {
-  ConversationThread,
-  DirectMessage,
-  NotificationType,
-  UserProfile,
-} from '../types';
+import type { ConversationThread, DirectMessage, NotificationType, UserProfile } from '../types';
 import { EmojiBoard } from './EmojiBoard';
 import { MediaRenderer } from './MediaRenderer';
 import { formatRelativeTime } from './PostCard';
@@ -95,7 +90,9 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   }, [allUsers]);
 
   const selectedPeer = selectedPeerUid ? usersByUid.get(selectedPeerUid) || null : null;
-  const activeConvId = selectedPeerUid ? formatConversationId(currentUser.uid, selectedPeerUid) : null;
+  const activeConvId = selectedPeerUid
+    ? formatConversationId(currentUser.uid, selectedPeerUid)
+    : null;
   const activeConv = conversations.find((c) => c.id === activeConvId) || null;
 
   useEffect(() => {
@@ -143,8 +140,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
         const previous = messagesRef.current;
         const isNewConversation = previous?.convId !== activeConvId;
         const hasNewMessages =
-          !isNewConversation &&
-          messageIds.some((id) => !previous.ids.includes(id));
+          !isNewConversation && messageIds.some((id) => !previous.ids.includes(id));
         const container = messagesContainerRef.current;
         const isNearBottom = container
           ? container.scrollHeight - container.scrollTop - container.clientHeight <= 100
@@ -243,9 +239,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     return allUsers.filter(
       (u) =>
         u.uid !== currentUser.uid &&
-        (!q ||
-          u.displayName.toLowerCase().includes(q) ||
-          u.handle.toLowerCase().includes(q)),
+        (!q || u.displayName.toLowerCase().includes(q) || u.handle.toLowerCase().includes(q)),
     );
   }, [allUsers, currentUser.uid, userSearch]);
 
@@ -257,7 +251,8 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
           Direct Messages are End-to-End Encrypted
         </h2>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-          Unlock your private encryption key to read and send E2EE direct messages across your devices.
+          Unlock your private encryption key to read and send E2EE direct messages across your
+          devices.
         </p>
         <button
           type="button"
@@ -334,7 +329,8 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
           {conversations.length === 0 ? (
             <div className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
-              No direct message threads yet. Start an end-to-end encrypted chat with any registered user.
+              No direct message threads yet. Start an end-to-end encrypted chat with any registered
+              user.
             </div>
           ) : (
             conversations.map((conv) => {
@@ -423,7 +419,9 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                     <span>{selectedPeer.displayName}</span>
-                    <span className="text-xs font-normal text-slate-500">@{selectedPeer.handle}</span>
+                    <span className="text-xs font-normal text-slate-500">
+                      @{selectedPeer.handle}
+                    </span>
                   </div>
                   <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     E2EE · Key {selectedPeer.keyFingerprint.slice(0, 19)}

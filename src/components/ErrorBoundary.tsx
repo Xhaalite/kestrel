@@ -22,7 +22,11 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     if (this.state.hasError) {
       let friendly = this.state.message;
       try {
-        const parsed = JSON.parse(this.state.message) as { error?: string; operationType?: string; path?: string };
+        const parsed = JSON.parse(this.state.message) as {
+          error?: string;
+          operationType?: string;
+          path?: string;
+        };
         if (parsed.error) {
           friendly = `${parsed.error} (${parsed.operationType || 'operation'} on ${parsed.path || 'database'})`;
         }

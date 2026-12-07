@@ -67,7 +67,9 @@ export function sanitizeHandle(raw: string, fallbackUid: string): string {
 }
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
-  const result = await apiGet<{ profile: UserProfile | null }>(`/api/profiles/${encodeURIComponent(uid)}`);
+  const result = await apiGet<{ profile: UserProfile | null }>(
+    `/api/profiles/${encodeURIComponent(uid)}`,
+  );
   return result.profile;
 }
 
@@ -140,7 +142,8 @@ export async function rotateIdentityKeys(
   newPassphrase: string,
 ): Promise<{ profile: UserProfile; vault: UserVault; privateKey: IdentityPrivateKey }> {
   const previous = archiveIdentityKeys(currentKey, profile.publicKeyJwk);
-  const { privateKey, publicKeyJwk, keyFingerprint } = await generateHybridIdentityKeyPair(previous);
+  const { privateKey, publicKeyJwk, keyFingerprint } =
+    await generateHybridIdentityKeyPair(previous);
   const wrapped = await wrapHybridPrivateKeyWithPassphrase(privateKey, newPassphrase);
   const result = await apiPut<{ profile: UserProfile; vault: UserVault }>('/api/account/keys', {
     publicKeyJwk,
@@ -165,7 +168,8 @@ export async function updateUserProfile(
   },
 ): Promise<UserProfile> {
   const cleanHandle = updates.handle.trim().toLowerCase();
-  if (!HANDLE_REGEX.test(cleanHandle)) throw new Error('Handle must use 3-30 letters, numbers, or underscores.');
+  if (!HANDLE_REGEX.test(cleanHandle))
+    throw new Error('Handle must use 3-30 letters, numbers, or underscores.');
   const result = await apiPut<{ profile: UserProfile }>('/api/account/profile', {
     displayName: updates.displayName.trim().slice(0, MAX_DISPLAY_NAME_LENGTH),
     handle: cleanHandle,
@@ -206,7 +210,8 @@ export async function createPost(params: {
   let encryptionIv = '';
   let personalKey: CryptoKey | null = null;
   if (params.encryptPost) {
-    if (!params.privateKey) throw new Error('Unlock your E2EE Vault before creating an encrypted private post.');
+    if (!params.privateKey)
+      throw new Error('Unlock your E2EE Vault before creating an encrypted private post.');
     const payload = await createHybridContentKey([
       { uid: params.author.uid, publicKeyJwk: params.author.publicKeyJwk },
     ]);
@@ -236,7 +241,8 @@ export async function createPost(params: {
     isEncrypted: params.encryptPost,
     hashtags,
     mentions,
-    linkMetadata: params.encryptPost || !params.linkMetadata ? '' : JSON.stringify(params.linkMetadata),
+    linkMetadata:
+      params.encryptPost || !params.linkMetadata ? '' : JSON.stringify(params.linkMetadata),
     mediaUrl,
     mediaType,
     mediaName,
@@ -253,7 +259,8 @@ export async function createPost(params: {
   }
   for (const mention of mentions) {
     const target = params.allUsers.find((user) => user.handle === mention);
-    if (target && target.uid !== params.author.uid) params.onPushNotify?.(target.uid, 'mention', trimmed.slice(0, 140));
+    if (target && target.uid !== params.author.uid)
+      params.onPushNotify?.(target.uid, 'mention', trimmed.slice(0, 140));
   }
   return result.id;
 }
@@ -265,8 +272,10 @@ export async function updatePostContent(
   privateKey: IdentityPrivateKey | null,
 ): Promise<void> {
   const trimmed = newPlaintext.trim();
-  if (trimmed.length > MAX_POST_LENGTH) throw new Error(`Posts cannot exceed ${MAX_POST_LENGTH} characters.`);
-  if (!trimmed && post.mediaType === 'none' && !post.repostOfId) throw new Error('Post cannot be empty.');
+  if (trimmed.length > MAX_POST_LENGTH)
+    throw new Error(`Posts cannot exceed ${MAX_POST_LENGTH} characters.`);
+  if (!trimmed && post.mediaType === 'none' && !post.repostOfId)
+    throw new Error('Post cannot be empty.');
 
   let content = trimmed;
   let encryptionIv = '';
@@ -313,16 +322,20 @@ export async function toggleBookmarkPost(
   postId: string,
   currentlyBookmarked: boolean,
 ): Promise<void> {
-  await apiPost(`/api/posts/${encodeURIComponent(postId)}/bookmark`, { bookmarked: !currentlyBookmarked });
+  await apiPost(`/api/posts/${encodeURIComponent(postId)}/bookmark`, {
+    bookmarked: !currentlyBookmarked,
+  });
 }
 
 export async function toggleFollowUser(
-  actor: UserProfile,
+  _actor: UserProfile,
   target: UserProfile,
   currentlyFollowing: boolean,
   onPushNotify?: (recipientUid: string, type: NotificationType, snippet: string) => void,
 ): Promise<void> {
-  await apiPost(`/api/follows/${encodeURIComponent(target.uid)}`, { following: !currentlyFollowing });
+  await apiPost(`/api/follows/${encodeURIComponent(target.uid)}`, {
+    following: !currentlyFollowing,
+  });
   if (!currentlyFollowing) onPushNotify?.(target.uid, 'follow', '');
 }
 
@@ -341,7 +354,10 @@ export async function sendEncryptedDirectMessage(params: {
     { uid: params.sender.uid, publicKeyJwk: params.sender.publicKeyJwk },
     { uid: params.recipient.uid, publicKeyJwk: params.recipient.publicKeyJwk },
   ]);
-  const encrypted = await encryptText(payload.key, trimmed || `[${params.mediaFile?.name || 'Attachment'}]`);
+  const encrypted = await encryptText(
+    payload.key,
+    trimmed || `[${params.mediaFile?.name || 'Attachment'}]`,
+  );
   let mediaUrl = '';
   let mediaType: MediaType = 'none';
   let mediaName = '';
@@ -408,60 +424,72 @@ export async function exportSovereignDataArchive(params: {
     }[];
   }>('/api/account/export');
 
-  const posts = await Promise.all(result.posts.map(async (post) => {
-    let decryptedContent = post.content;
-    if (post.isEncrypted && privateKey && post.encryptionIv) {
-      try {
-        const result = await decryptEncryptedPayload(
-          privateKey,
-          profile.uid,
-          profile.publicKeyJwk,
-          post.content,
-          post.encryptionIv,
-        );
-        decryptedContent = result.plaintext;
-      } catch {
-        decryptedContent = '[Locked encrypted payload]';
-      }
-    }
-    return {
-      ...post,
-      decryptedContent,
-      createdAt: toIsoDate(post.createdAt),
-      updatedAt: toIsoDate(post.updatedAt),
-    };
-  }));
-
-  const conversations = await Promise.all(result.directMessages.map(async (conversation) => {
-    const peer = Array.from(usersByUid.values()).find((user) => user.handle === conversation.peerHandle);
-    const messages = await Promise.all(conversation.messages.map(async (message) => {
-      let plaintext = '[Encrypted]';
-      if (privateKey && peer?.publicKeyJwk) {
+  const posts = await Promise.all(
+    result.posts.map(async (post) => {
+      let decryptedContent = post.content;
+      if (post.isEncrypted && privateKey && post.encryptionIv) {
         try {
           const result = await decryptEncryptedPayload(
             privateKey,
             profile.uid,
-            peer.publicKeyJwk,
-            message.ciphertext,
-            message.iv,
+            profile.publicKeyJwk,
+            post.content,
+            post.encryptionIv,
           );
-          plaintext = result.plaintext;
+          decryptedContent = result.plaintext;
         } catch {
-          plaintext = '[Unable to decrypt]';
+          decryptedContent = '[Locked encrypted payload]';
         }
       }
       return {
-        id: message.id,
-        senderUid: message.senderUid,
-        recipientUid: message.recipientUid,
-        plaintext,
-        mediaUrl: message.mediaUrl,
-        mediaType: message.mediaType,
-        createdAt: toIsoDate(message.createdAt),
+        ...post,
+        decryptedContent,
+        createdAt: toIsoDate(post.createdAt),
+        updatedAt: toIsoDate(post.updatedAt),
       };
-    }));
-    return { conversationId: conversation.conversationId, peerHandle: conversation.peerHandle, messages };
-  }));
+    }),
+  );
+
+  const conversations = await Promise.all(
+    result.directMessages.map(async (conversation) => {
+      const peer = Array.from(usersByUid.values()).find(
+        (user) => user.handle === conversation.peerHandle,
+      );
+      const messages = await Promise.all(
+        conversation.messages.map(async (message) => {
+          let plaintext = '[Encrypted]';
+          if (privateKey && peer?.publicKeyJwk) {
+            try {
+              const result = await decryptEncryptedPayload(
+                privateKey,
+                profile.uid,
+                peer.publicKeyJwk,
+                message.ciphertext,
+                message.iv,
+              );
+              plaintext = result.plaintext;
+            } catch {
+              plaintext = '[Unable to decrypt]';
+            }
+          }
+          return {
+            id: message.id,
+            senderUid: message.senderUid,
+            recipientUid: message.recipientUid,
+            plaintext,
+            mediaUrl: message.mediaUrl,
+            mediaType: message.mediaType,
+            createdAt: toIsoDate(message.createdAt),
+          };
+        }),
+      );
+      return {
+        conversationId: conversation.conversationId,
+        peerHandle: conversation.peerHandle,
+        messages,
+      };
+    }),
+  );
 
   return {
     exportedAt: new Date().toISOString(),
@@ -490,4 +518,3 @@ export async function purgeEntireAccount(uid: string): Promise<void> {
   await apiDelete('/api/account');
   await clearLocalPrivateKey(uid);
 }
-

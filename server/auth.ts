@@ -30,7 +30,10 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createAccount(email: string, password: string): Promise<AuthenticatedAccount> {
+export async function createAccount(
+  email: string,
+  password: string,
+): Promise<AuthenticatedAccount> {
   const salt = randomBytes(16);
   const passwordHash = await hashPassword(password, salt);
   const account = { uid: randomUUID(), email: email.trim().toLowerCase() };
@@ -42,12 +45,16 @@ export async function createAccount(email: string, password: string): Promise<Au
   return account;
 }
 
-export async function verifyCredentials(email: string, password: string): Promise<AuthenticatedAccount | null> {
+export async function verifyCredentials(
+  email: string,
+  password: string,
+): Promise<AuthenticatedAccount | null> {
   const row = database
-    .prepare('SELECT uid, email, password_hash, password_salt FROM accounts WHERE email = ? COLLATE NOCASE')
+    .prepare(
+      'SELECT uid, email, password_hash, password_salt FROM accounts WHERE email = ? COLLATE NOCASE',
+    )
     .get(email.trim()) as
-    | { uid: string; email: string; password_hash: string; password_salt: string }
-    | undefined;
+    { uid: string; email: string; password_hash: string; password_salt: string } | undefined;
 
   // Hash a missing account with a fixed salt to reduce timing differences between valid and invalid emails.
   const salt = row ? Buffer.from(row.password_salt, 'hex') : Buffer.alloc(16);
@@ -62,7 +69,9 @@ export function createSession(accountUid: string): string {
   const issuedAt = now();
   // Persist only a digest so a database read cannot be replayed as a session cookie.
   database
-    .prepare('INSERT INTO sessions (token_hash, account_uid, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .prepare(
+      'INSERT INTO sessions (token_hash, account_uid, expires_at, created_at) VALUES (?, ?, ?, ?)',
+    )
     .run(hashSessionToken(token), accountUid, issuedAt + SESSION_LIFETIME_MS, issuedAt);
   return token;
 }
@@ -85,6 +94,6 @@ export function getSession(token: string | undefined): AuthenticatedAccount | nu
 }
 
 export function revokeSession(token: string | undefined): void {
-  if (token) database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashSessionToken(token));
+  if (token)
+    database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashSessionToken(token));
 }
-

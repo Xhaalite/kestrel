@@ -6,7 +6,6 @@ Personal social-networking project with encrypted direct messages, email/passwor
 
 **Prerequisites:** Node.js 22.13 or newer and npm.
 
-
 ```powershell
 npm ci
 npm run dev

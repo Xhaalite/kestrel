@@ -1,6 +1,7 @@
 # Copilot Instructions — TypeScript Web Application
 
 ## Core Principles
+
 - **Clarity and scope first:** Make the smallest change needed to solve the task cleanly. Do not refactor unrelated code, rename existing symbols without reason, or introduce speculative abstractions.
 - **No unrequested dependencies:** Prefer standard library APIs and packages already in `package.json`. Ask before adding new dependencies.
 - **Explicit over clever:** Favor readable, straightforward control flow and narrow interfaces over dense one-liners or generic framework wrappers.
@@ -8,22 +9,26 @@
 - **Incremental changes:** Prefer small, incremental changes over large, sweeping modifications to reduce risk and improve reviewability.
 
 ## TypeScript & Type Safety
+
 - Treat `strict: true` (and `noUncheckedIndexedAccess` if enabled) as non-negotiable.
 - Never use `any` (including implicit `any`). Avoid `@ts-ignore`, `@ts-expect-error`, and non-null assertions (`!`) unless accompanied by a brief comment explaining why the invariant is guaranteed.
 - Validate untrusted external data (API responses, URL params, form inputs, storage, files) at system boundaries with explicit runtime checks or schemas before narrowing types.
 - Model domain states with discriminated unions and explicit error/result handling rather than loosely typed bags of optional fields.
 
 ## Function & Module Size
+
 - Keep functions focused on a single responsibility and generally concise (roughly under 30–40 lines). Extract cohesive helpers when a block has distinct sub-steps or complex branching.
 - Keep components and modules modular: separate pure data/domain logic from UI rendering and side effects.
 - Avoid deep nesting; use early returns and guard clauses where they improve readability.
 - Do not leave dead code, commented-out blocks, unused imports, or placeholder/stub functions behind.
 
 ## Error Handling & Security
+
 - Never swallow errors silently in empty `catch` blocks. Surface actionable context or rethrow/handle cleanly at the appropriate boundary.
 - Sanitize or safely encode untrusted content before rendering or writing to storage/paths. Never hardcode secrets, tokens, or credentials.
 
 ## Verification & Definition of Done
+
 - Before finishing a change, run and report the results of:
   1. Type-checking (`tsc --noEmit`)
   2. Linting and formatting checks
@@ -37,6 +42,7 @@
 - Keep documentation and comments up-to-date with code changes to prevent misleading or outdated information.
 
 ## Code Reviews
+
 - Conduct code reviews with a focus on correctness, readability, maintainability, and adherence to project conventions.
 - Provide constructive feedback and suggest improvements rather than just pointing out issues.
 - Ensure that all changes are reviewed and approved by at least one other team member before merging.
@@ -45,7 +51,8 @@
 - Avoid approving changes that introduce dead code, commented-out blocks, or incomplete implementations.
 - Strive for consistency in code style and patterns across the codebase to reduce cognitive load and improve maintainability.
 
-## Docker 
+## Docker
+
 - Use official base images whenever possible to ensure security and stability.
 - Minimize the number of layers in Dockerfiles to reduce image size and improve build performance.
 - Avoid hardcoding secrets or sensitive information in Dockerfiles; use environment variables or secret management solutions.

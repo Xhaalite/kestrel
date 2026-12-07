@@ -8,8 +8,13 @@ interface LinkPreviewProps {
 }
 
 export const LinkPreview: React.FC<LinkPreviewProps> = ({ metadata, onRemove }) => {
-  if (typeof metadata.url !== 'string' || typeof metadata.title !== 'string' ||
-      typeof metadata.description !== 'string' || typeof metadata.image !== 'string') return null;
+  if (
+    typeof metadata.url !== 'string' ||
+    typeof metadata.title !== 'string' ||
+    typeof metadata.description !== 'string' ||
+    typeof metadata.image !== 'string'
+  )
+    return null;
   let link: URL;
   try {
     link = new URL(metadata.url);
@@ -20,7 +25,8 @@ export const LinkPreview: React.FC<LinkPreviewProps> = ({ metadata, onRemove }) 
   let image = '';
   try {
     const imageUrl = new URL(metadata.image);
-    if (['http:', 'https:'].includes(imageUrl.protocol) && !imageUrl.username && !imageUrl.password) image = imageUrl.href;
+    if (['http:', 'https:'].includes(imageUrl.protocol) && !imageUrl.username && !imageUrl.password)
+      image = imageUrl.href;
   } catch {
     image = '';
   }

@@ -8,15 +8,23 @@ export function detectMediaType(mimeType: string): MediaType {
   return 'none';
 }
 
-export function validateMediaFile(file: File): { ok: true; mediaType: Exclude<MediaType, 'none'> } | { ok: false; error: string } {
+export function validateMediaFile(
+  file: File,
+): { ok: true; mediaType: Exclude<MediaType, 'none'> } | { ok: false; error: string } {
   const mediaType = detectMediaType(file.type);
   if (mediaType === 'none') {
-    return { ok: false, error: 'Unsupported file format. Please choose an image, audio, or video file.' };
+    return {
+      ok: false,
+      error: 'Unsupported file format. Please choose an image, audio, or video file.',
+    };
   }
   const maxBytes = MEDIA_LIMITS[mediaType];
   if (file.size > maxBytes) {
     const maxMb = Math.round(maxBytes / (1024 * 1024));
-    return { ok: false, error: `${mediaType.toUpperCase()} exceeds the ${maxMb} MB file size limit.` };
+    return {
+      ok: false,
+      error: `${mediaType.toUpperCase()} exceeds the ${maxMb} MB file size limit.`,
+    };
   }
   return { ok: true, mediaType };
 }
@@ -82,11 +90,7 @@ export async function fetchAndDecryptMediaUrl(
   const encryptedBuf = await res.arrayBuffer();
   const decryptedBuf = await decryptBinary(aesKey, encryptedBuf, iv);
   const fallbackMime =
-    mediaType === 'image'
-      ? 'image/png'
-      : mediaType === 'audio'
-        ? 'audio/mpeg'
-        : 'video/mp4';
+    mediaType === 'image' ? 'image/png' : mediaType === 'audio' ? 'audio/mpeg' : 'video/mp4';
   const blob = new Blob([decryptedBuf], { type: fallbackMime });
   return URL.createObjectURL(blob);
 }

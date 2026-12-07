@@ -25,11 +25,16 @@ export async function apiRequest<T>(
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
-    const message = typeof payload?.error === 'string' ? payload.error : `Request failed (${response.status}).`;
+    const message =
+      typeof payload?.error === 'string' ? payload.error : `Request failed (${response.status}).`;
     throw new ApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const payload: unknown = await response.json();
+  if (payload === null || typeof payload !== 'object') {
+    throw new ApiError('The server returned an invalid response.', response.status);
+  }
+  return payload as T;
 }
 
 export const apiGet = <T>(path: string) => apiRequest<T>(path);
@@ -40,4 +45,3 @@ export const apiPut = <T>(path: string, body: unknown) =>
 export const apiPatch = <T>(path: string, body: unknown) =>
   apiRequest<T>(path, { method: 'PATCH', body });
 export const apiDelete = <T>(path: string) => apiRequest<T>(path, { method: 'DELETE' });
-

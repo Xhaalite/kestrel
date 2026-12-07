@@ -25,7 +25,11 @@ import { PostComposer } from './components/PostComposer';
 import { ProfileView } from './components/ProfileView';
 import { SovereigntyView } from './components/SovereigntyView';
 import { clearLocalPrivateKey, loadLocalPrivateKey } from './lib/crypto';
-import { isHybridIdentityPublicKey, isIdentityPrivateKey, type IdentityPrivateKey } from './lib/hybridCrypto';
+import {
+  isHybridIdentityPublicKey,
+  isIdentityPrivateKey,
+  type IdentityPrivateKey,
+} from './lib/hybridCrypto';
 import { apiGet, apiPost } from './lib/api';
 import { triggerBrowserPushNotification } from './lib/notifications';
 import {
@@ -76,10 +80,8 @@ function KestrelApp() {
   const [unlockPin, setUnlockPin] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
-  // Theme state (synced to <html> class & user vault)
   const [theme, setTheme] = useState<ThemeMode>('light');
 
-  // Navigation & Filters
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [feedFilter, setFeedFilter] = useState<'all' | 'following' | 'media' | 'encrypted'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -88,13 +90,11 @@ function KestrelApp() {
   const [viewedProfileUid, setViewedProfileUid] = useState<string | null>(null);
   const [dmPeerUid, setDmPeerUid] = useState<string | null>(null);
 
-  // Modals / Contexts
   const [composeModalOpen, setComposeModalOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState<PostItem | null>(null);
   const [repostTarget, setRepostTarget] = useState<PostItem | null>(null);
   const [threadPost, setThreadPost] = useState<PostItem | null>(null);
 
-  // Server state is refreshed periodically; the websocket handles presence and typing.
   const [publicPosts, setPublicPosts] = useState<PostItem[]>([]);
   const [privatePosts, setPrivatePosts] = useState<PostItem[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -104,7 +104,6 @@ function KestrelApp() {
   const [conversations, setConversations] = useState<ConversationThread[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  // Real-time WebSocket Presence, Typing, & Toast Push Alerts
   const wsRef = useRef<WebSocket | null>(null);
   const [onlineUids, setOnlineUids] = useState<Set<string>>(new Set());
   const [typingByConv, setTypingByConv] = useState<Record<string, boolean>>({});
@@ -113,12 +112,10 @@ function KestrelApp() {
   const pushEnabledRef = useRef(false);
   pushEnabledRef.current = Boolean(vault?.pushEnabled);
 
-  // Apply Tailwind dark class whenever theme changes
   useEffect(() => {
     const root = document.documentElement;
     const prefersDark =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches;
+      typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
     const shouldDark = theme === 'dark' || (theme === 'system' && prefersDark);
     root.classList.toggle('dark', shouldDark);
   }, [theme]);
@@ -141,7 +138,6 @@ function KestrelApp() {
     [currentUser, vault],
   );
 
-  // Restore the HttpOnly session cookie when the page loads.
   useEffect(() => {
     let active = true;
     const restoreSession = async () => {
@@ -163,7 +159,6 @@ function KestrelApp() {
     };
   }, []);
 
-  // Load normalized SQLite data through the authenticated API and refresh it for updates.
   useEffect(() => {
     if (!authReady || !accountUser) {
       if (!accountUser) {
@@ -211,7 +206,11 @@ function KestrelApp() {
         setTheme(state.vault.theme || 'light');
         setAllUsers(state.profiles || []);
         setPublicPosts((state.posts || []).filter((post) => post.visibility === 'public'));
-        setPrivatePosts((state.posts || []).filter((post) => post.visibility === 'private' && post.authorUid === accountUser.uid));
+        setPrivatePosts(
+          (state.posts || []).filter(
+            (post) => post.visibility === 'private' && post.authorUid === accountUser.uid,
+          ),
+        );
         setFollowingSet(new Set(state.follows || []));
         setBookmarkedSet(new Set(state.bookmarks || []));
         setLikedSet(new Set(state.likes || []));
@@ -246,7 +245,8 @@ function KestrelApp() {
         firstLoad = false;
         setAuthError(null);
       } catch (error) {
-        if (active) setAuthError(error instanceof Error ? error.message : 'Unable to load account data.');
+        if (active)
+          setAuthError(error instanceof Error ? error.message : 'Unable to load account data.');
       } finally {
         if (active) setProfileLoading(false);
       }
@@ -260,7 +260,6 @@ function KestrelApp() {
     };
   }, [authReady, accountUser?.uid]);
 
-  // WebSocket real-time connection for presence, typing indicators, & push alerts
   useEffect(() => {
     if (!accountUser || !currentUser) return;
     let active = true;
@@ -276,7 +275,9 @@ function KestrelApp() {
         try {
           const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
           if (msg.type === 'presence' && Array.isArray(msg.onlineUids)) {
-            setOnlineUids(new Set(msg.onlineUids.filter((x): x is string => typeof x === 'string')));
+            setOnlineUids(
+              new Set(msg.onlineUids.filter((x): x is string => typeof x === 'string')),
+            );
           } else if (msg.type === 'typing' && typeof msg.convId === 'string') {
             setTypingByConv((prev) => ({ ...prev, [msg.convId as string]: Boolean(msg.isTyping) }));
           } else if (msg.type === 'notify') {
@@ -295,7 +296,7 @@ function KestrelApp() {
             }
           }
         } catch {
-          // Ignore invalid messages
+          console.warn('Ignoring malformed WebSocket message.');
         }
       };
 
@@ -316,7 +317,6 @@ function KestrelApp() {
     };
   }, [accountUser?.uid, currentUser?.uid, vault?.pushEnabled]);
 
-  // Auto-dismiss toast alert
   useEffect(() => {
     if (!toastAlert) return;
     const t = setTimeout(() => setToastAlert(null), 5000);
@@ -347,7 +347,6 @@ function KestrelApp() {
     return map;
   }, [allPosts]);
 
-  // Trending Hashtags computed live from public posts
   const trendingHashtags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of publicPosts) {
@@ -403,7 +402,10 @@ function KestrelApp() {
   const handleRegister = async (email: string, password: string) => {
     setAuthError(null);
     try {
-      const result = await apiPost<{ user: AuthAccount }>('/api/auth/register', { email, password });
+      const result = await apiPost<{ user: AuthAccount }>('/api/auth/register', {
+        email,
+        password,
+      });
       setAccountUser(result.user);
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Account registration failed.');
@@ -442,10 +444,16 @@ function KestrelApp() {
 
   const handleRekeyIdentity = async (oldPassphrase: string, newPassphrase: string) => {
     if (!vault || !currentUser) return;
-    const oldIdentity = await unlockVaultWithPassphrase(vault, currentUser.publicKeyJwk, oldPassphrase);
+    const oldIdentity = await unlockVaultWithPassphrase(
+      vault,
+      currentUser.publicKeyJwk,
+      oldPassphrase,
+    );
     const result = await rotateIdentityKeys(currentUser, oldIdentity, newPassphrase);
     setCurrentUser(result.profile);
-    setAllUsers((users) => users.map((user) => user.uid === result.profile.uid ? result.profile : user));
+    setAllUsers((users) =>
+      users.map((user) => (user.uid === result.profile.uid ? result.profile : user)),
+    );
     setVault(result.vault);
     setPrivateKey(result.privateKey);
   };
@@ -523,14 +531,12 @@ function KestrelApp() {
     [notifications],
   );
 
-  // Filtered feed for Home & Explore
   const homeFeedPosts = useMemo(() => {
     return allPosts.filter((p) => {
       if (p.parentPostId) return false;
       if (feedFilter === 'following') {
         return (
-          !p.isEncrypted &&
-          (followingSet.has(p.authorUid) || p.authorUid === currentUser?.uid)
+          !p.isEncrypted && (followingSet.has(p.authorUid) || p.authorUid === currentUser?.uid)
         );
       }
       if (feedFilter === 'media') {
@@ -616,8 +622,7 @@ function KestrelApp() {
     );
   }
 
-  const viewedProfile =
-    (viewedProfileUid && allUsersByUid.get(viewedProfileUid)) || currentUser;
+  const viewedProfile = (viewedProfileUid && allUsersByUid.get(viewedProfileUid)) || currentUser;
 
   const navItems: { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" /> },
@@ -817,7 +822,10 @@ function KestrelApp() {
             <div className="px-4 py-2.5 bg-blue-50/80 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900/50 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Your E2EE Vault is locked on this device. Unlock to read encrypted DMs and private posts.</span>
+                <span>
+                  Your E2EE Vault is locked on this device. Unlock to read encrypted DMs and private
+                  posts.
+                </span>
               </div>
               <button
                 type="button"
@@ -1035,10 +1043,7 @@ function KestrelApp() {
                     People
                   </div>
                   {exploreUsers.map((u) => (
-                    <div
-                      key={u.uid}
-                      className="px-4 py-3 flex items-center justify-between gap-3"
-                    >
+                    <div key={u.uid} className="px-4 py-3 flex items-center justify-between gap-3">
                       <button
                         type="button"
                         onClick={() => handleSelectUser(u.uid)}
@@ -1142,7 +1147,8 @@ function KestrelApp() {
 
               {notifications.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No notifications yet. Mentions, replies, follows, likes, and DMs appear here in real time.
+                  No notifications yet. Mentions, replies, follows, likes, and DMs appear here in
+                  real time.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1155,8 +1161,10 @@ function KestrelApp() {
                         if (n.type === 'dm') {
                           setDmPeerUid(n.actorUid);
                           setActiveTab('messages');
-                        } else if (n.postId && postsById.has(n.postId)) {
-                          setThreadPost(postsById.get(n.postId)!);
+                        } else if (n.postId) {
+                          const post = postsById.get(n.postId);
+                          if (post) setThreadPost(post);
+                          else handleSelectUser(n.actorUid);
                         } else {
                           handleSelectUser(n.actorUid);
                         }
@@ -1309,7 +1317,9 @@ function KestrelApp() {
               }}
               onProfileUpdated={(profile) => {
                 setCurrentUser(profile);
-                setAllUsers((users) => users.map((user) => user.uid === profile.uid ? profile : user));
+                setAllUsers((users) =>
+                  users.map((user) => (user.uid === profile.uid ? profile : user)),
+                );
               }}
             />
           )}
@@ -1325,7 +1335,9 @@ function KestrelApp() {
               onChangeTheme={handleSetThemeMode}
               onKeysRotated={(newProfile, newVault, newKey) => {
                 setCurrentUser(newProfile);
-                setAllUsers((users) => users.map((user) => user.uid === newProfile.uid ? newProfile : user));
+                setAllUsers((users) =>
+                  users.map((user) => (user.uid === newProfile.uid ? newProfile : user)),
+                );
                 setVault(newVault);
                 setPrivateKey(newKey);
               }}
@@ -1456,9 +1468,7 @@ function KestrelApp() {
             </div>
             <button
               type="button"
-              onClick={() =>
-                privateKey ? setActiveTab('sovereignty') : setShowUnlockPrompt(true)
-              }
+              onClick={() => (privateKey ? setActiveTab('sovereignty') : setShowUnlockPrompt(true))}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
             >
               {privateKey ? 'Manage' : 'Unlock'}
@@ -1597,7 +1607,9 @@ function KestrelApp() {
                 privateKey={privateKey}
                 liked={likedSet.has(threadPost.id)}
                 bookmarked={bookmarkedSet.has(threadPost.id)}
-                repostedPost={threadPost.repostOfId ? postsById.get(threadPost.repostOfId) || null : null}
+                repostedPost={
+                  threadPost.repostOfId ? postsById.get(threadPost.repostOfId) || null : null
+                }
                 onSelectHashtag={(t) => {
                   setThreadPost(null);
                   handleSelectHashtag(t);
@@ -1720,7 +1732,8 @@ function KestrelApp() {
               </button>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Enter your Vault Passphrase to decrypt private messages and encrypted notes on this device.
+              Enter your Vault Passphrase to decrypt private messages and encrypted notes on this
+              device.
             </p>
             <input
               type="password"

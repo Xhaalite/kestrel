@@ -166,4 +166,3 @@ export function withTransaction<T>(operation: () => T): T {
 export function now(): number {
   return Date.now();
 }
-

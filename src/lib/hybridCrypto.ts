@@ -144,9 +144,7 @@ function publicBundleFromPrivateKey(identity: IdentityPrivateKey): PublicKeyBund
   };
 }
 
-export async function generateHybridIdentityKeyPair(
-  previous: IdentityKeyRecord[] = [],
-): Promise<{
+export async function generateHybridIdentityKeyPair(previous: IdentityKeyRecord[] = []): Promise<{
   privateKey: IdentityPrivateKey;
   publicKeyJwk: string;
   keyFingerprint: string;
@@ -175,7 +173,11 @@ export async function generateHybridIdentityKeyPair(
   return { privateKey, publicKeyJwk, keyFingerprint };
 }
 
-async function deriveVaultWrappingKey(passphrase: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+async function deriveVaultWrappingKey(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number,
+): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey(
     'raw',
     encoder.encode(passphrase),
@@ -250,7 +252,9 @@ export async function unwrapHybridPrivateKeyWithPassphrase(
 }
 
 function validatePrivateKeyRecord(value: unknown): value is IdentityKeyRecord {
-  return validateKeyRecord(value) && typeof (value as Partial<IdentityKeyRecord>).privateKey === 'string';
+  return (
+    validateKeyRecord(value) && typeof (value as Partial<IdentityKeyRecord>).privateKey === 'string'
+  );
 }
 
 export function isIdentityPrivateKey(value: unknown): value is IdentityPrivateKey {
@@ -323,7 +327,12 @@ export async function migrateLegacyPrivateKey(
 function parseLegacyPublicKey(publicKeyJson: string): PublicKeyRecord | null {
   try {
     const key = JSON.parse(publicKeyJson) as JsonWebKey;
-    if (key.kty === 'EC' && key.crv === 'P-256' && typeof key.x === 'string' && typeof key.y === 'string') {
+    if (
+      key.kty === 'EC' &&
+      key.crv === 'P-256' &&
+      typeof key.x === 'string' &&
+      typeof key.y === 'string'
+    ) {
       return { keyId: 'legacy-p256', suite: 'ECDH-P-256', publicKey: JSON.stringify(key) };
     }
     return null;
@@ -361,7 +370,9 @@ async function deriveContentKeyWrappingKey(
   uid: string,
   keyId: string,
 ): Promise<CryptoKey> {
-  const baseKey = await crypto.subtle.importKey('raw', toArrayBuffer(sharedSecret), 'HKDF', false, ['deriveKey']);
+  const baseKey = await crypto.subtle.importKey('raw', toArrayBuffer(sharedSecret), 'HKDF', false, [
+    'deriveKey',
+  ]);
   return crypto.subtle.deriveKey(
     {
       name: 'HKDF',
@@ -379,20 +390,27 @@ async function deriveContentKeyWrappingKey(
 export async function createHybridContentKey(
   recipients: Array<{ uid: string; publicKeyJwk: string }>,
 ): Promise<{ key: CryptoKey; recipients: Record<string, WrappedContentKey> }> {
-  if (recipients.length === 0 || new Set(recipients.map(({ uid }) => uid)).size !== recipients.length) {
+  if (
+    recipients.length === 0 ||
+    new Set(recipients.map(({ uid }) => uid)).size !== recipients.length
+  ) {
     throw new Error('Invalid hybrid encryption recipients.');
   }
   const keyBytes = crypto.getRandomValues(new Uint8Array(32));
-  const key = await crypto.subtle.importKey('raw', toArrayBuffer(keyBytes), { name: 'AES-GCM' }, false, [
-    'encrypt',
-    'decrypt',
-  ]);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(keyBytes),
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt', 'decrypt'],
+  );
   const wrapped: Record<string, WrappedContentKey> = {};
   const kem = await loadHybridKem();
   try {
     for (const recipient of recipients) {
       const active = parsePublicKeyBundle(recipient.publicKeyJwk).active;
-      if (active.suite !== SUITE) throw new Error('This account does not have a current hybrid key.');
+      if (active.suite !== SUITE)
+        throw new Error('This account does not have a current hybrid key.');
       const encapsulated = kem.encapsulate(base64ToBytes(active.publicKey));
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -425,7 +443,10 @@ export async function createHybridContentKey(
   }
 }
 
-export function serializePayloadIv(iv: string, recipients: Record<string, WrappedContentKey>): string {
+export function serializePayloadIv(
+  iv: string,
+  recipients: Record<string, WrappedContentKey>,
+): string {
   return JSON.stringify({ version: 2, iv, recipients } satisfies PayloadEnvelope);
 }
 
@@ -463,7 +484,8 @@ async function unwrapHybridContentKey(
   const privateRecord = [identity.active, ...identity.previous].find(
     (record) => record.keyId === wrapped.keyId && record.suite === SUITE,
   );
-  if (!privateRecord) throw new Error('This vault does not contain the key required to decrypt this message.');
+  if (!privateRecord)
+    throw new Error('This vault does not contain the key required to decrypt this message.');
   const kem = await loadHybridKem();
   const sharedSecret = kem.decapsulate(
     base64ToBytes(wrapped.capsule),
@@ -479,7 +501,10 @@ async function unwrapHybridContentKey(
       wrappingKey,
       toArrayBuffer(base64ToBytes(wrapped.wrappedKey)),
     );
-    return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, [
+      'encrypt',
+      'decrypt',
+    ]);
   } finally {
     sharedSecret.fill(0);
   }
@@ -491,17 +516,30 @@ async function deriveLegacyPersonalKey(
 ): Promise<CryptoKey> {
   const publicRecords = publicKeyRecords(publicKeyJson);
   const privateRecord = [identity.active, ...identity.previous].find(
-    (record) => record.suite === 'ECDH-P-256' && publicRecords.some((publicRecord) => publicRecord.keyId === record.keyId),
+    (record) =>
+      record.suite === 'ECDH-P-256' &&
+      publicRecords.some((publicRecord) => publicRecord.keyId === record.keyId),
   );
-  if (!privateRecord) throw new Error('This vault does not contain the legacy P-256 key for this payload.');
+  if (!privateRecord)
+    throw new Error('This vault does not contain the legacy P-256 key for this payload.');
   const publicRecord = publicRecords.find((record) => record.keyId === privateRecord.keyId);
   if (!publicRecord) throw new Error('The legacy P-256 public key is unavailable.');
   const privateJwk = JSON.parse(privateRecord.privateKey) as JsonWebKey;
   const publicJwk = JSON.parse(publicRecord.publicKey) as JsonWebKey;
-  const privateKey = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, [
-    'deriveKey',
-  ]);
-  const peerKey = await crypto.subtle.importKey('jwk', publicJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const privateKey = await crypto.subtle.importKey(
+    'jwk',
+    privateJwk,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    ['deriveKey'],
+  );
+  const peerKey = await crypto.subtle.importKey(
+    'jwk',
+    publicJwk,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  );
   return crypto.subtle.deriveKey(
     { name: 'ECDH', public: peerKey },
     privateKey,
@@ -534,6 +572,7 @@ export async function restoreEncryptedPayloadKey(
   iv: string,
 ): Promise<{ key: CryptoKey; iv: string }> {
   const envelope = parsePayloadEnvelope(iv);
-  if (envelope) return { key: await unwrapHybridContentKey(identity, uid, envelope), iv: envelope.iv };
+  if (envelope)
+    return { key: await unwrapHybridContentKey(identity, uid, envelope), iv: envelope.iv };
   return { key: await deriveLegacyPersonalKey(identity, peerPublicKeyJson), iv };
 }

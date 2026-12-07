@@ -43,11 +43,10 @@ export async function generateIdentityKeyPair(): Promise<{
   publicKeyJwk: string;
   keyFingerprint: string;
 }> {
-  const pair = await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveKey', 'deriveBits'],
-  );
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveKey',
+    'deriveBits',
+  ]);
   const pubJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
   const publicKeyJwk = JSON.stringify(pubJwk);
   const keyFingerprint = await computeKeyFingerprint(publicKeyJwk);
@@ -59,7 +58,10 @@ export async function generateIdentityKeyPair(): Promise<{
   };
 }
 
-async function deriveVaultWrappingKey(passphrase: string, saltBytes: Uint8Array): Promise<CryptoKey> {
+async function deriveVaultWrappingKey(
+  passphrase: string,
+  saltBytes: Uint8Array,
+): Promise<CryptoKey> {
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(passphrase),
@@ -117,13 +119,10 @@ export async function unwrapPrivateKeyWithPassphrase(
     toArrayBuffer(cipherBytes),
   );
   const jwk = JSON.parse(new TextDecoder().decode(plainBuffer)) as JsonWebKey;
-  return crypto.subtle.importKey(
-    'jwk',
-    jwk,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveKey', 'deriveBits'],
-  );
+  return crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveKey',
+    'deriveBits',
+  ]);
 }
 
 export async function deriveSharedAesKey(

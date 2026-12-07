@@ -2,7 +2,9 @@ export function supportsBrowserNotifications(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
-export async function requestBrowserNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+export async function requestBrowserNotificationPermission(): Promise<
+  NotificationPermission | 'unsupported'
+> {
   if (!supportsBrowserNotifications()) return 'unsupported';
   if (Notification.permission === 'granted') return 'granted';
   try {

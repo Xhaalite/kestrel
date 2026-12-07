@@ -36,4 +36,3 @@ router.post('/logout', logout);
 router.get('/session', currentSession);
 
 export default router;
-

@@ -35,25 +35,53 @@ test('hybrid envelopes decrypt for both participants and reject tampering', asyn
     wrappedVault.keyIv,
     'vault passphrase',
   );
-  const forBob = await decryptEncryptedPayload(bobKey, 'bob', alice.publicKeyJwk, encrypted.ciphertext, iv);
+  const forBob = await decryptEncryptedPayload(
+    bobKey,
+    'bob',
+    alice.publicKeyJwk,
+    encrypted.ciphertext,
+    iv,
+  );
   assert.equal(forBob.plaintext, 'hybrid secret');
   const media = new Uint8Array([1, 2, 3, 4]).buffer;
   const encryptedMedia = await encryptBinary(payload.key, media);
-  const decryptedMedia = await decryptBinary(forBob.key, encryptedMedia.encryptedBuffer, encryptedMedia.iv);
+  const decryptedMedia = await decryptBinary(
+    forBob.key,
+    encryptedMedia.encryptedBuffer,
+    encryptedMedia.iv,
+  );
   assert.deepEqual(new Uint8Array(decryptedMedia), new Uint8Array(media));
 
-  const forAlice = await decryptEncryptedPayload(alice.privateKey, 'alice', bob.publicKeyJwk, encrypted.ciphertext, iv);
+  const forAlice = await decryptEncryptedPayload(
+    alice.privateKey,
+    'alice',
+    bob.publicKeyJwk,
+    encrypted.ciphertext,
+    iv,
+  );
   assert.equal(forAlice.plaintext, 'hybrid secret');
 
   const edited = await encryptText(payload.key, 'edited hybrid secret');
   const editedIv = replacePayloadIv(iv, edited.iv);
-  const afterEdit = await decryptEncryptedPayload(bobKey, 'bob', alice.publicKeyJwk, edited.ciphertext, editedIv);
+  const afterEdit = await decryptEncryptedPayload(
+    bobKey,
+    'bob',
+    alice.publicKeyJwk,
+    edited.ciphertext,
+    editedIv,
+  );
   assert.equal(afterEdit.plaintext, 'edited hybrid secret');
 
   const tampered = JSON.parse(iv) as { recipients: Record<string, { wrappedKey: string }> };
   tampered.recipients.bob.wrappedKey = `${tampered.recipients.bob.wrappedKey.slice(0, -4)}AAAA`;
   await assert.rejects(
-    decryptEncryptedPayload(bobKey, 'bob', alice.publicKeyJwk, encrypted.ciphertext, JSON.stringify(tampered)),
+    decryptEncryptedPayload(
+      bobKey,
+      'bob',
+      alice.publicKeyJwk,
+      encrypted.ciphertext,
+      JSON.stringify(tampered),
+    ),
   );
 });
 
