@@ -25,6 +25,10 @@ docker compose ps
 ```
 
 Open `http://localhost:3000`. The container health check queries `/api/health`.
+The runtime uses the official Node.js Debian Trixie slim image and applies
+available Debian package updates during the build. To refresh both the base
+image and cached package-update layer, run `docker compose build --pull --no-cache`
+before restarting the container and scanning the new image.
 Compose persists the SQLite database and uploaded media in separate named volumes.
 To stop the app without deleting its data, run `docker compose down`. To delete
 the app and its data, run `docker compose down --volumes`.
