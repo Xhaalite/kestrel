@@ -33,7 +33,7 @@ interface SovereigntyViewProps {
   onChangeTheme: (mode: ThemeMode) => void;
   onKeysRotated: (profile: UserProfile, vault: UserVault, newKey: IdentityPrivateKey) => void;
   onRequestUnlock: () => void;
-  onLockLocalKey: () => Promise<void>;
+  onLockLocalKey: () => void;
 }
 
 export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
@@ -154,7 +154,7 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
     setPurging(true);
     setErrorMessage(null);
     try {
-      await purgeEntireAccount(profile.uid);
+      await purgeEntireAccount();
       window.location.replace('/');
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Account purge encountered an error.');
@@ -200,7 +200,7 @@ export const SovereigntyView: React.FC<SovereigntyViewProps> = ({
           {privateKey ? (
             <button
               type="button"
-              onClick={() => void onLockLocalKey()}
+              onClick={onLockLocalKey}
               className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />

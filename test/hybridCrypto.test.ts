@@ -7,6 +7,7 @@ import {
   migrateLegacyPrivateKey,
   replacePayloadIv,
   serializePayloadIv,
+  serializePublicIdentity,
   unwrapHybridPrivateKeyWithPassphrase,
   wrapHybridPrivateKeyWithPassphrase,
 } from '../src/lib/hybridCrypto.ts';
@@ -17,12 +18,20 @@ import {
   encryptText,
   generateIdentityKeyPair,
 } from '../src/lib/crypto.ts';
+import {
+  assertRecipientKeyVerified,
+  getRecipientKeyVerification,
+  verifyAndPinRecipientKey,
+} from '../src/lib/keyVerification.ts';
 
 test('hybrid envelopes decrypt for both participants and reject tampering', async () => {
   const alice = await generateHybridIdentityKeyPair();
   const bob = await generateHybridIdentityKeyPair();
+  const senderPublicKey = serializePublicIdentity(alice.privateKey);
+  assert.equal(senderPublicKey, alice.publicKeyJwk);
+  assert.ok(!senderPublicKey.includes(alice.privateKey.active.privateKey));
   const payload = await createHybridContentKey([
-    { uid: 'alice', publicKeyJwk: alice.publicKeyJwk },
+    { uid: 'alice', publicKeyJwk: senderPublicKey },
     { uid: 'bob', publicKeyJwk: bob.publicKeyJwk },
   ]);
   const encrypted = await encryptText(payload.key, 'hybrid secret');
@@ -101,4 +110,38 @@ test('rekeyed identity retains access to legacy P-256 ciphertext', async () => {
     encrypted.iv,
   );
   assert.equal(decrypted.plaintext, 'old private note');
+});
+
+test('recipient keys must match a fingerprint verified out of band', async () => {
+  const recipient = await generateHybridIdentityKeyPair();
+  const substituted = await generateHybridIdentityKeyPair();
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+
+  await assert.rejects(
+    assertRecipientKeyVerified('bob', recipient.publicKeyJwk, storage),
+    /not verified/,
+  );
+  await assert.rejects(
+    verifyAndPinRecipientKey('bob', recipient.publicKeyJwk, substituted.keyFingerprint, storage),
+    /does not match/,
+  );
+
+  await verifyAndPinRecipientKey(
+    'bob',
+    recipient.publicKeyJwk,
+    recipient.keyFingerprint.toLowerCase().replaceAll(' ', ''),
+    storage,
+  );
+  assert.deepEqual(await getRecipientKeyVerification('bob', recipient.publicKeyJwk, storage), {
+    fingerprint: recipient.keyFingerprint,
+    verified: true,
+  });
+  await assert.rejects(
+    assertRecipientKeyVerified('bob', substituted.publicKeyJwk, storage),
+    /not verified/,
+  );
 });

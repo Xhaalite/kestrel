@@ -1420,8 +1420,9 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Kestrel server listening on http://0.0.0.0:${PORT}`);
+  const host = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
+  server.listen(PORT, host, () => {
+    console.log(`Kestrel server listening on http://${host}:${PORT}`);
   });
 }
 

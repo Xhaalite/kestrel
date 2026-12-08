@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { decryptEncryptedPayload, type IdentityPrivateKey } from '../lib/hybridCrypto';
+import { getRecipientKeyVerification, verifyAndPinRecipientKey } from '../lib/keyVerification';
 import { validateMediaFile } from '../lib/media';
 import {
   deleteDirectMessage,
@@ -42,6 +43,14 @@ interface DecryptedMessageItem {
   decryptionKey: CryptoKey | null;
 }
 
+interface RecipientKeyStatus {
+  uid: string;
+  publicKeyJwk: string;
+  fingerprint: string;
+  verified: boolean;
+  error: string | null;
+}
+
 export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   currentUser,
   privateKey,
@@ -63,6 +72,8 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const [showNewPicker, setShowNewPicker] = useState(false);
   const [showEmojiBoard, setShowEmojiBoard] = useState(false);
   const [userSearch, setUserSearch] = useState('');
+  const [recipientKeyStatus, setRecipientKeyStatus] = useState<RecipientKeyStatus | null>(null);
+  const [fingerprintInput, setFingerprintInput] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLInputElement>(null);
   const draftSelectionRef = useRef({ start: 0, end: 0 });
@@ -94,6 +105,49 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     ? formatConversationId(currentUser.uid, selectedPeerUid)
     : null;
   const activeConv = conversations.find((c) => c.id === activeConvId) || null;
+  const peerKeyStatus =
+    selectedPeer &&
+    recipientKeyStatus?.uid === selectedPeer.uid &&
+    recipientKeyStatus.publicKeyJwk === selectedPeer.publicKeyJwk
+      ? recipientKeyStatus
+      : null;
+
+  useEffect(() => {
+    let active = true;
+    setFingerprintInput('');
+    setRecipientKeyStatus(null);
+    if (!selectedPeer)
+      return () => {
+        active = false;
+      };
+
+    void getRecipientKeyVerification(selectedPeer.uid, selectedPeer.publicKeyJwk)
+      .then(({ fingerprint, verified }) => {
+        if (active) {
+          setRecipientKeyStatus({
+            uid: selectedPeer.uid,
+            publicKeyJwk: selectedPeer.publicKeyJwk,
+            fingerprint,
+            verified,
+            error: null,
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setRecipientKeyStatus({
+            uid: selectedPeer.uid,
+            publicKeyJwk: selectedPeer.publicKeyJwk,
+            fingerprint: '',
+            verified: false,
+            error: err instanceof Error ? err.message : 'Could not load recipient key status.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPeer?.uid, selectedPeer?.publicKeyJwk]);
 
   useEffect(() => {
     decryptedCacheRef.current.clear();
@@ -197,10 +251,38 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     setMediaFile(f);
   };
 
+  const handleVerifyRecipientKey = async () => {
+    if (!selectedPeer) return;
+    setError(null);
+    try {
+      const fingerprint = await verifyAndPinRecipientKey(
+        selectedPeer.uid,
+        selectedPeer.publicKeyJwk,
+        fingerprintInput,
+      );
+      setRecipientKeyStatus({
+        uid: selectedPeer.uid,
+        publicKeyJwk: selectedPeer.publicKeyJwk,
+        fingerprint,
+        verified: true,
+        error: null,
+      });
+      setFingerprintInput('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not verify recipient key.');
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPeer || !privateKey) return;
     if (!draft.trim() && !mediaFile) return;
+    if (!peerKeyStatus?.verified) {
+      setError(
+        'Verify the recipient fingerprint through a separate trusted channel before sending.',
+      );
+      return;
+    }
 
     setSending(true);
     setError(null);
@@ -424,7 +506,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                     </span>
                   </div>
                   <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    E2EE · Key {selectedPeer.keyFingerprint.slice(0, 19)}
+                    E2EE · Key {peerKeyStatus?.verified ? 'verified' : 'not verified'}
                     {onlineUids.has(selectedPeer.uid) ? ' · Active now' : ''}
                   </p>
                 </div>
@@ -510,6 +592,46 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 </div>
               )}
 
+              {peerKeyStatus?.verified ? (
+                <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                  Recipient key verified on this device · {peerKeyStatus.fingerprint}
+                </p>
+              ) : (
+                <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+                  <p>
+                    Before sending, compare this full fingerprint with @{selectedPeer.handle} using
+                    a separate trusted channel. Do not rely on a fingerprint shown only by this
+                    server.
+                  </p>
+                  {peerKeyStatus?.fingerprint ? (
+                    <>
+                      <p className="break-all font-mono">{peerKeyStatus.fingerprint}</p>
+                      <label className="block">
+                        Enter the independently obtained fingerprint to verify this key:
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          maxLength={79}
+                          value={fingerprintInput}
+                          onChange={(event) => setFingerprintInput(event.target.value)}
+                          className="mt-1 w-full rounded-lg border border-amber-400 bg-white px-2.5 py-2 font-mono text-slate-900 dark:border-amber-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleVerifyRecipientKey()}
+                        disabled={!fingerprintInput.trim()}
+                        className="rounded-lg bg-amber-800 px-3 py-1.5 font-semibold text-white disabled:opacity-50 dark:bg-amber-700"
+                      >
+                        Verify recipient key
+                      </button>
+                    </>
+                  ) : (
+                    <p>{peerKeyStatus?.error || 'Loading recipient key fingerprint…'}</p>
+                  )}
+                </div>
+              )}
+
               {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
               <div className="flex items-center gap-2">
@@ -554,7 +676,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={sending || (!draft.trim() && !mediaFile)}
+                  disabled={sending || !peerKeyStatus?.verified || (!draft.trim() && !mediaFile)}
                   className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0"
                 >
                   <Send className="w-4 h-4" />

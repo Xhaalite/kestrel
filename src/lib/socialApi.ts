@@ -1,14 +1,11 @@
-import {
-  clearLocalPrivateKey,
-  encryptText,
-  saveLocalPrivateKey,
-  unwrapPrivateKeyWithPassphrase,
-} from './crypto';
+import { encryptText, unwrapPrivateKeyWithPassphrase } from './crypto';
+import { assertRecipientKeyVerified } from './keyVerification';
 import {
   archiveIdentityKeys,
   createHybridContentKey,
   decryptEncryptedPayload,
   generateHybridIdentityKeyPair,
+  serializePublicIdentity,
   isHybridIdentityPublicKey,
   migrateLegacyPrivateKey,
   replacePayloadIv,
@@ -102,7 +99,6 @@ export async function registerAccountWithVault(params: {
     keyIv: wrapped.keyIv,
     theme: params.theme,
   });
-  await saveLocalPrivateKey(params.uid, privateKey);
   return { ...result, privateKey };
 }
 
@@ -132,7 +128,6 @@ export async function unlockVaultWithPassphrase(
       publicKeyJwk,
     );
   }
-  await saveLocalPrivateKey(vault.uid, privateKey);
   return privateKey;
 }
 
@@ -152,7 +147,6 @@ export async function rotateIdentityKeys(
     keySalt: wrapped.keySalt,
     keyIv: wrapped.keyIv,
   });
-  await saveLocalPrivateKey(profile.uid, privateKey);
   return { ...result, privateKey };
 }
 
@@ -213,7 +207,7 @@ export async function createPost(params: {
     if (!params.privateKey)
       throw new Error('Unlock your E2EE Vault before creating an encrypted private post.');
     const payload = await createHybridContentKey([
-      { uid: params.author.uid, publicKeyJwk: params.author.publicKeyJwk },
+      { uid: params.author.uid, publicKeyJwk: serializePublicIdentity(params.privateKey) },
     ]);
     personalKey = payload.key;
     const encrypted = await encryptText(personalKey, trimmed || '[Encrypted media]');
@@ -350,8 +344,9 @@ export async function sendEncryptedDirectMessage(params: {
 }): Promise<void> {
   const trimmed = params.plaintext.trim();
   if (!trimmed && !params.mediaFile) throw new Error('Enter a message or attach a file.');
+  await assertRecipientKeyVerified(params.recipient.uid, params.recipient.publicKeyJwk);
   const payload = await createHybridContentKey([
-    { uid: params.sender.uid, publicKeyJwk: params.sender.publicKeyJwk },
+    { uid: params.sender.uid, publicKeyJwk: serializePublicIdentity(params.senderPrivateKey) },
     { uid: params.recipient.uid, publicKeyJwk: params.recipient.publicKeyJwk },
   ]);
   const encrypted = await encryptText(
@@ -514,7 +509,6 @@ export async function exportSovereignDataArchive(params: {
   };
 }
 
-export async function purgeEntireAccount(uid: string): Promise<void> {
+export async function purgeEntireAccount(): Promise<void> {
   await apiDelete('/api/account');
-  await clearLocalPrivateKey(uid);
 }

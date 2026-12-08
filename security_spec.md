@@ -18,7 +18,9 @@ Kestrel uses a same-origin Express API and SQLite rather than Firebase. Route ha
 - New encrypted payloads are not sent unless every intended account has a hybrid identity. Existing P-256 accounts must rekey using their old vault passphrase. The previous private key remains passphrase-wrapped in the vault, and historical P-256 ciphertext is decrypted locally; it is not rewritten or migrated on the server.
 - Key rotation archives earlier private keys within the passphrase-encrypted vault so existing payloads remain readable. The server stores only public key descriptors and encrypted private-key bundles. This uses existing SQLite text columns; no schema migration is performed.
 - `@noble/post-quantum`'s hybrid construction follows the X-Wing draft, and the library reports no independent security audit. Its pure JavaScript implementation does not claim constant-time execution. Treat this as a cryptographic risk, keep dependencies pinned, and do not claim formal side-channel resistance.
-- Public-key descriptors are server-hosted and not signed by an independent identity key. Fingerprints are available for out-of-band verification; a compromised server can otherwise substitute public keys.
+- Public-key descriptors are server-hosted and not signed by an independent identity key. Before sending a DM, the client requires the sender to compare the recipient's full key fingerprint through a separate trusted channel and enter it; the matching descriptor fingerprint is pinned in browser local storage. A changed key blocks sending until it is independently verified again. This protects against directory-data substitution but not a compromised server that can also replace the client application code.
+- Private posts and the sender's copy of a new DM use the public key from the unlocked local identity. The DM recipient key still comes from the server directory, so the client-side out-of-band fingerprint pin is required before encapsulating a message key. The current DM envelope does not independently authenticate the sender.
+- Unlocked vault keys stay in page memory. Startup removes the obsolete IndexedDB key cache, and reloading requires another unlock.
 
 ## Data boundaries and validation
 
@@ -30,6 +32,7 @@ Kestrel uses a same-origin Express API and SQLite rather than Firebase. Route ha
 - Plaintext posts are limited to 280 characters; encrypted post payloads to 1200; encrypted messages to 8192; media upload size and MIME type are allow-listed.
 - Link preview URLs use HTTP(S) only. Preview fetches reject non-public DNS results, pin connections to the validated address, and revalidate each redirect; response size and total fetch time are limited. Stored metadata is validated again when read so old unsafe previews are not rendered.
 - SQL values are always bound parameters. User-controlled values are not interpolated into SQL identifiers or statements.
+- The development listener and default Compose publication bind to IPv4 loopback. Vite denies static reads of the data and upload directories and the configured SQLite database and its sidecars.
 
 ## Automated regression checks
 

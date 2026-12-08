@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The app runs at `http://localhost:3000`. New accounts use an email address and a password of at least 12 characters. Email delivery and address verification are not configured, so only create accounts for a trusted local instance.
+The development server listens on IPv4 loopback at `http://localhost:3000`. New accounts use an email address and a password of at least 12 characters. Email delivery and address verification are not configured, so only create accounts for a trusted local instance.
 
 ## Run with Docker
 
@@ -25,6 +25,7 @@ docker compose ps
 ```
 
 Open `http://localhost:3000`. The container health check queries `/api/health`.
+Compose publishes the port on IPv4 loopback by default. Set `BIND_ADDRESS` explicitly if a deployment needs to publish on a different interface.
 The runtime uses the official Node.js Debian Trixie slim image and applies
 available Debian package updates during the build. To refresh both the base
 image and cached package-update layer, run `docker compose build --pull --no-cache`
@@ -54,7 +55,11 @@ The database has relational tables and foreign-key cascades for accounts, sessio
 
 Account passwords remain scrypt-hashed. Browser sessions are random, stored server-side as SHA-256 digests, and sent in HttpOnly, SameSite cookies. Password login is protected by HTTPS in production; ECDH/KEM is not a password-authentication mechanism. The separate E2EE vault passphrase is used only in the browser to encrypt private keys and is not submitted to the server.
 
+Unlocked vault keys stay in the current page's memory. Reloading the page requires the vault passphrase again. Kestrel requests removal of its old IndexedDB key cache when the page loads. After updating, close other Kestrel tabs and reload to let the browser finish cleanup. Previously copied browser profiles or backups can still contain those keys.
+
 New E2EE identities use the X-Wing hybrid KEM (ML-KEM-768 + X25519), with AES-GCM-256 content encryption. Existing P-256 identities must rekey with their current vault passphrase; their legacy key is retained inside the newly wrapped vault so old ciphertext remains readable. New direct messages require hybrid identities at both endpoints; private posts use the author's hybrid identity. This uses the existing SQLite text columns, so no database schema migration is required.
+
+Before sending a direct message to someone on a device for the first time, compare the full recipient-key fingerprint shown in the conversation with that person through a separate trusted channel, then enter it to verify. Kestrel pins verified fingerprints in that browser's local storage and blocks sending if the recipient key changes until it is verified again. A fingerprint served by the same Kestrel instance is not an independent verification source. This protects against directory-data substitution, not a server that can also replace the application code.
 
 ## Validation
 

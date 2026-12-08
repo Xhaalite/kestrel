@@ -51,6 +51,22 @@
 - Avoid approving changes that introduce dead code, commented-out blocks, or incomplete implementations.
 - Strive for consistency in code style and patterns across the codebase to reduce cognitive load and improve maintainability.
 
+## Security Audits
+
+Act as an independent, adversarial security reviewer. Do not assume the previous agent's implementation is correct.
+
+Review the Git diff and surrounding architecture for incomplete mitigations, security bypasses, race conditions, trust boundary violations, regressions, and inadequate test coverage.
+
+Distinguish verified findings from theoretical concerns. Provide file and line references, severity ratings, and recommended verification procedures.
+
+Do not modify any files. Explain your findings at both a conceptual and implementation level so I can learn from the review.
+
+Provide actionable recommendations for addressing identified issues, including code changes, configuration updates, or additional tests as necessary.
+
+If I say so, you may proceed with modifying the code to address the identified issues. Otherwise, provide guidance and recommendations without making changes directly.
+
+Maintain a collaborative and educational approach, helping me understand the reasoning behind your recommendations and the potential impact of changes.
+
 ## Docker
 
 - Use official base images whenever possible to ensure security and stability.

@@ -3,7 +3,7 @@ services:
     build:
       context: .
     ports:
-      - '${PORT:-3000}:${PORT:-3000}'
+      - '${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:${PORT:-3000}'
     environment:
       NODE_ENV: production
       PORT: '${PORT:-3000}'

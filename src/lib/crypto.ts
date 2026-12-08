@@ -1,8 +1,5 @@
 // Legacy P-256 ECDH support for decrypting payloads created before hybrid rekey.
 
-const IDB_NAME = 'kestrel_e2ee_keystore';
-const IDB_STORE = 'keys';
-
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x8000;
@@ -210,58 +207,21 @@ export async function decryptBinary(
   );
 }
 
-// IndexedDB cache for unlocked CryptoKey handle (keeps private key out of localStorage)
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
-        req.result.createObjectStore(IDB_STORE);
+// Older versions stored unlocked key bundles for every account in this database.
+export async function removeLegacyKeyCache(
+  storage:
+    | {
+        deleteDatabase(
+          name: string,
+        ): Pick<IDBOpenDBRequest, 'onsuccess' | 'onerror' | 'onblocked' | 'error'>;
       }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    | undefined = globalThis.indexedDB,
+): Promise<void> {
+  if (!storage) return;
+  return new Promise((resolve, reject) => {
+    const request = storage.deleteDatabase('kestrel_e2ee_keystore');
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Close older Kestrel tabs to remove cached keys.'));
   });
-}
-
-export async function saveLocalPrivateKey(uid: string, privateKey: unknown): Promise<void> {
-  try {
-    const db = await openKeyDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(privateKey, uid);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // IndexedDB unavailable in private browsing; memory key remains active
-  }
-}
-
-export async function loadLocalPrivateKey(uid: string): Promise<unknown | null> {
-  try {
-    const db = await openKeyDb();
-    return await new Promise<unknown | null>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(uid);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return null;
-  }
-}
-
-export async function clearLocalPrivateKey(uid: string): Promise<void> {
-  try {
-    const db = await openKeyDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).delete(uid);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // Ignore
-  }
 }

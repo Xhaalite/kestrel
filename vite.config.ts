@@ -2,10 +2,14 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath, type UserConfig } from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig((): UserConfig => {
+  const databasePath = normalizePath(
+    path.resolve(process.env.DATABASE_PATH || 'data/kestrel.sqlite'),
+  ).replace(/[\\*?\[\]{}()!+@]/g, '\\$&');
   return {
+    publicDir: false,
     plugins: [
       react(),
       tailwindcss(),
@@ -34,6 +38,23 @@ export default defineConfig(() => {
       },
     },
     server: {
+      host: '127.0.0.1',
+      ws: { host: '127.0.0.1' },
+      fs: {
+        // Vite replaces its default deny list when this setting is supplied.
+        deny: [
+          '.env',
+          '.env.*',
+          '*.{crt,pem,key,p12,pfx,cer,der}',
+          '.npmrc',
+          '.yarnrc.yml',
+          '**/.git/**',
+          '**/data/**',
+          '**/uploads/**',
+          databasePath,
+          `${databasePath}-{wal,shm,journal}`,
+        ],
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

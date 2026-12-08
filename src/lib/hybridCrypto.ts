@@ -131,8 +131,8 @@ function parsePublicKeyBundle(publicKeyJson: string): PublicKeyBundle {
   return bundle as PublicKeyBundle;
 }
 
-function publicBundleFromPrivateKey(identity: IdentityPrivateKey): PublicKeyBundle {
-  return {
+export function serializePublicIdentity(identity: IdentityPrivateKey): string {
+  return JSON.stringify({
     version: 2,
     suite: SUITE,
     active: {
@@ -141,7 +141,7 @@ function publicBundleFromPrivateKey(identity: IdentityPrivateKey): PublicKeyBund
       publicKey: identity.active.publicKey,
     },
     previous: identity.previous.map(({ keyId, suite, publicKey }) => ({ keyId, suite, publicKey })),
-  };
+  } satisfies PublicKeyBundle);
 }
 
 export async function generateHybridIdentityKeyPair(previous: IdentityKeyRecord[] = []): Promise<{
@@ -161,7 +161,7 @@ export async function generateHybridIdentityKeyPair(previous: IdentityKeyRecord[
     privateKey: privateKeyBytes,
   };
   const privateKey: IdentityPrivateKey = { version: 2, active: record, previous };
-  const publicKeyJwk = JSON.stringify(publicBundleFromPrivateKey(privateKey));
+  const publicKeyJwk = serializePublicIdentity(privateKey);
   const fingerprintDigest = await crypto.subtle.digest('SHA-256', encoder.encode(publicKeyJwk));
   const keyFingerprint = Array.from(new Uint8Array(fingerprintDigest))
     .map((byte) => byte.toString(16).padStart(2, '0'))

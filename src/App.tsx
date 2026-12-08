@@ -24,12 +24,7 @@ import { PostCard, formatRelativeTime } from './components/PostCard';
 import { PostComposer } from './components/PostComposer';
 import { ProfileView } from './components/ProfileView';
 import { SovereigntyView } from './components/SovereigntyView';
-import { clearLocalPrivateKey, loadLocalPrivateKey } from './lib/crypto';
-import {
-  isHybridIdentityPublicKey,
-  isIdentityPrivateKey,
-  type IdentityPrivateKey,
-} from './lib/hybridCrypto';
+import { isHybridIdentityPublicKey, type IdentityPrivateKey } from './lib/hybridCrypto';
 import { apiGet, apiPost } from './lib/api';
 import { triggerBrowserPushNotification } from './lib/notifications';
 import {
@@ -238,10 +233,6 @@ function KestrelApp() {
         }
         items.forEach((item) => seenNotifIdsRef.current.add(item.id));
         setNotifications(items);
-        if (firstLoad) {
-          const cachedKey = await loadLocalPrivateKey(accountUser.uid);
-          if (active) setPrivateKey(isIdentityPrivateKey(cachedKey) ? cachedKey : null);
-        }
         firstLoad = false;
         setAuthError(null);
       } catch (error) {
@@ -459,7 +450,6 @@ function KestrelApp() {
   };
 
   const handleSignOut = async () => {
-    if (currentUser) await clearLocalPrivateKey(currentUser.uid);
     await apiPost('/api/auth/logout', {});
     setAccountUser(null);
     setAuthError(null);
@@ -1342,10 +1332,7 @@ function KestrelApp() {
                 setPrivateKey(newKey);
               }}
               onRequestUnlock={() => setShowUnlockPrompt(true)}
-              onLockLocalKey={async () => {
-                await clearLocalPrivateKey(currentUser.uid);
-                setPrivateKey(null);
-              }}
+              onLockLocalKey={() => setPrivateKey(null)}
             />
           )}
         </main>

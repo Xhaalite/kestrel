@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist', { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/auth.test.ts test/hybridCrypto.test.ts test/linkMetadata.test.js",
+    "test": "node --experimental-strip-types --test test/auth.test.ts test/hybridCrypto.test.ts test/linkMetadata.test.js test/localSecurity.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
