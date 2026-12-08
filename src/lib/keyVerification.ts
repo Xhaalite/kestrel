@@ -36,7 +36,7 @@ export async function verifyAndPinRecipientKey(
   const fingerprint = await computeKeyFingerprint(publicKeyJwk);
   const normalizedSupplied = suppliedFingerprint.replace(/\s+/g, '').toUpperCase();
   const normalizedExpected = fingerprint.replace(/\s+/g, '');
-  if (!/^[0-9A-F]{64}$/.test(normalizedSupplied) || normalizedSupplied !== normalizedExpected) {
+  if (!/^[0-9A-F]{32}$/.test(normalizedSupplied) || normalizedSupplied !== normalizedExpected) {
     throw new Error(
       'The fingerprint does not match. Compare it with the recipient through a separate trusted channel.',
     );
