@@ -1,29 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bell,
-  Bookmark,
-  Compass,
-  Feather,
-  Hash,
-  Home,
-  Lock,
-  LogOut,
-  Mail,
-  Moon,
-  Search,
-  ShieldCheck,
-  Sun,
-  Unlock,
-  User as UserIcon,
-  X,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEventHandler } from 'react';
+import { Lock } from 'lucide-react';
 import { AuthOnboarding } from './components/AuthOnboarding';
+import { BookmarksView } from './components/BookmarksView';
+import { ComposePostModal } from './components/ComposePostModal';
+import { DiscoveryRail } from './components/DiscoveryRail';
 import { DirectMessagesView } from './components/DirectMessagesView';
+import { ExploreView } from './components/ExploreView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { PostCard, formatRelativeTime } from './components/PostCard';
-import { PostComposer } from './components/PostComposer';
+import { HomeTimeline } from './components/HomeTimeline';
+import { MainNavigation } from './components/MainNavigation';
+import { NotificationToast } from './components/NotificationToast';
+import { NotificationsView } from './components/NotificationsView';
+import { PostThreadModal } from './components/PostThreadModal';
+import { type PostFeedActions } from './components/PostFeed';
 import { ProfileView } from './components/ProfileView';
 import { SovereigntyView } from './components/SovereigntyView';
+import { UnlockVaultModal } from './components/UnlockVaultModal';
 import { isHybridIdentityPublicKey, type IdentityPrivateKey } from './lib/hybridCrypto';
 import { apiGet, apiPost } from './lib/api';
 import { triggerBrowserPushNotification } from './lib/notifications';
@@ -614,199 +607,95 @@ function KestrelApp() {
 
   const viewedProfile = (viewedProfileUid && allUsersByUid.get(viewedProfileUid)) || currentUser;
 
-  const navItems: { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" /> },
-    { id: 'explore', label: 'Explore', icon: <Compass className="w-5 h-5" /> },
-    {
-      id: 'notifications',
-      label: 'Notifications',
-      icon: <Bell className="w-5 h-5" />,
-      badge: unreadNotifCount,
+  const postFeedContext = { allUsersByUid, postsById };
+  const postFeedActions: PostFeedActions = {
+    onSelectHashtag: handleSelectHashtag,
+    onSelectUser: handleSelectUser,
+    onToggleLike: handleToggleLike,
+    onToggleBookmark: handleToggleBookmark,
+    onReply: (post) => {
+      setReplyTarget(post);
+      setRepostTarget(null);
+      setComposeModalOpen(true);
     },
-    {
-      id: 'messages',
-      label: 'Messages',
-      icon: <Mail className="w-5 h-5" />,
-      badge: unreadDmNotifCount,
+    onRepost: (post) => {
+      setRepostTarget(post);
+      setReplyTarget(null);
+      setComposeModalOpen(true);
     },
-    { id: 'bookmarks', label: 'Bookmarks', icon: <Bookmark className="w-5 h-5" /> },
-    { id: 'profile', label: 'Profile', icon: <UserIcon className="w-5 h-5" /> },
-    { id: 'sovereignty', label: 'Sovereignty', icon: <ShieldCheck className="w-5 h-5" /> },
-  ];
+    onUpdatePost: async (post, content) => {
+      await updatePostContent(post, content, currentUser, privateKey);
+    },
+    onDeletePost: async (post) => {
+      await deletePostItem(post, currentUser);
+    },
+    onOpenThread: setThreadPost,
+    onOpenQuotedPost: handleOpenQuotedPost,
+  };
+
+  const handleOpenNotification = (notification: AppNotification) => {
+    if (!notification.read) void markNotificationRead(notification.id);
+    if (notification.type === 'dm') {
+      setDmPeerUid(notification.actorUid);
+      setActiveTab('messages');
+    } else if (notification.postId) {
+      const post = postsById.get(notification.postId);
+      if (post) setThreadPost(post);
+      else handleSelectUser(notification.actorUid);
+    } else {
+      handleSelectUser(notification.actorUid);
+    }
+  };
+
+  const handleCompose = () => {
+    setReplyTarget(null);
+    setRepostTarget(null);
+    setComposeModalOpen(true);
+  };
+
+  const handleCancelCompose = () => {
+    setComposeModalOpen(false);
+    setReplyTarget(null);
+    setRepostTarget(null);
+  };
+
+  const handleUnlockSubmit: FormEventHandler<HTMLFormElement> = async (event) => {
+    event.preventDefault();
+    setUnlockError(null);
+    try {
+      await handleUnlockVault(unlockPin);
+    } catch {
+      setUnlockError('Incorrect Vault passphrase.');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
-      {/* Real-time Push Toast */}
       {toastAlert && (
-        <div className="fixed top-4 right-4 z-50 max-w-xs w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-lg flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {toastAlert.title}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-              {toastAlert.body}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToastAlert(null)}
-            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <NotificationToast
+          title={toastAlert.title}
+          body={toastAlert.body}
+          onClose={() => setToastAlert(null)}
+        />
       )}
 
-      {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-30 h-[52px] px-4 bg-white/90 dark:bg-[#090D16]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => {
+      <div className="max-w-7xl mx-auto flex justify-center">
+        <MainNavigation
+          currentUser={currentUser}
+          activeTab={activeTab}
+          theme={theme}
+          unreadNotifCount={unreadNotifCount}
+          unreadDmNotifCount={unreadDmNotifCount}
+          onToggleTheme={handleToggleTheme}
+          onSelectTab={setActiveTab}
+          onSelectOwnProfile={() => {
             setViewedProfileUid(currentUser.uid);
             setActiveTab('profile');
           }}
-          className="w-8 h-8 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center text-xs font-bold"
-        >
-          {currentUser.avatarUrl ? (
-            <img
-              src={currentUser.avatarUrl}
-              alt={currentUser.displayName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            currentUser.displayName.slice(0, 1).toUpperCase()
-          )}
-        </button>
+          onCompose={handleCompose}
+          onSignOut={() => void handleSignOut()}
+        />
 
-        <span className="font-display text-base font-bold tracking-tight truncate">
-          {activeTab === 'home'
-            ? 'Kestrel'
-            : navItems.find((n) => n.id === activeTab)?.label || 'Kestrel'}
-        </span>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('sovereignty')}
-            aria-label="Data Sovereignty Vault"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300"
-          >
-            <ShieldCheck className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleTheme}
-            aria-label="Toggle theme"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </div>
-      </header>
-
-      <div className="max-w-7xl mx-auto flex justify-center">
-        {/* Left Navigation Sidebar */}
-        <aside className="hidden md:flex flex-col justify-between w-[240px] xl:w-[260px] shrink-0 sticky top-0 h-screen px-4 py-5">
-          <div>
-            <div className="px-3 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setActiveTab('home')}
-                className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
-              >
-                Kestrel
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleTheme}
-                aria-label="Toggle dark mode"
-                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-            </div>
-
-            <nav className="mt-6 space-y-1">
-              {navItems.map((item) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (item.id === 'profile') setViewedProfileUid(currentUser.uid);
-                      setActiveTab(item.id);
-                    }}
-                    className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-sm transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'font-semibold text-blue-600 dark:text-blue-400 bg-blue-50/80 dark:bg-blue-950/40'
-                        : 'font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="font-mono text-xs tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => {
-                setReplyTarget(null);
-                setRepostTarget(null);
-                setComposeModalOpen(true);
-              }}
-              className="mt-6 w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2"
-            >
-              <Feather className="w-4 h-4" />
-              <span>Compose Post</span>
-            </button>
-          </div>
-
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-            <div className="px-2 flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center text-xs font-bold">
-                {currentUser.avatarUrl ? (
-                  <img
-                    src={currentUser.avatarUrl}
-                    alt={currentUser.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  currentUser.displayName.slice(0, 1).toUpperCase()
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {currentUser.displayName}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  @{currentUser.handle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                title="Sign out"
-                className="p-2 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Center Stream Column */}
         <main className="w-full max-w-[640px] min-h-screen pb-20 md:pb-8 md:border-x border-slate-200 dark:border-slate-800">
           {!privateKey && (
             <div className="px-4 py-2.5 bg-blue-50/80 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900/50 flex items-center justify-between gap-3">
@@ -827,384 +716,65 @@ function KestrelApp() {
             </div>
           )}
 
-          {/* HOME TIMELINE */}
           {activeTab === 'home' && (
-            <div>
-              <div className="hidden md:flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20 bg-white/90 dark:bg-[#090D16]/90 backdrop-blur-md">
-                <h1 className="font-display text-lg font-bold">Home</h1>
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-medium">
-                  {(
-                    [
-                      ['all', 'For You'],
-                      ['following', 'Following'],
-                      ['media', 'Media'],
-                      ['encrypted', 'Private E2EE'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setFeedFilter(key)}
-                      className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
-                        feedFilter === key
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="md:hidden flex border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
-                {(
-                  [
-                    ['all', 'For You'],
-                    ['following', 'Following'],
-                    ['media', 'Media'],
-                    ['encrypted', 'Private'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setFeedFilter(key)}
-                    className={`flex-1 py-2.5 text-center ${
-                      feedFilter === key
-                        ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <PostComposer
-                currentUser={currentUser}
-                vaultUnlocked={Boolean(privateKey)}
-                onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
-                  await createPost({
-                    author: currentUser,
-                    content,
-                    mediaFile,
-                    encryptPost,
-                    linkMetadata,
-                    privateKey,
-                    allUsers,
-                    onPushNotify: sendPushViaWs,
-                  });
-                }}
-              />
-
-              {homeFeedPosts.length === 0 ? (
-                <div className="p-10 text-center">
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    No posts in this feed yet
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Publish a post above or explore hashtags and registered members.
-                  </p>
-                </div>
-              ) : (
-                homeFeedPosts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    currentUser={currentUser}
-                    authorProfile={allUsersByUid.get(post.authorUid)}
-                    privateKey={privateKey}
-                    liked={likedSet.has(post.id)}
-                    bookmarked={bookmarkedSet.has(post.id)}
-                    repostedPost={post.repostOfId ? postsById.get(post.repostOfId) || null : null}
-                    onSelectHashtag={handleSelectHashtag}
-                    onSelectUser={handleSelectUser}
-                    onToggleLike={handleToggleLike}
-                    onToggleBookmark={handleToggleBookmark}
-                    onReply={(p) => {
-                      setReplyTarget(p);
-                      setRepostTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onRepost={(p) => {
-                      setRepostTarget(p);
-                      setReplyTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onUpdatePost={async (p, txt) => {
-                      await updatePostContent(p, txt, currentUser, privateKey);
-                    }}
-                    onDeletePost={async (p) => {
-                      await deletePostItem(p, currentUser);
-                    }}
-                    onOpenThread={(p) => setThreadPost(p)}
-                    onOpenQuotedPost={handleOpenQuotedPost}
-                  />
-                ))
-              )}
-            </div>
+            <HomeTimeline
+              posts={homeFeedPosts}
+              currentUser={currentUser}
+              privateKey={privateKey}
+              feedFilter={feedFilter}
+              onFeedFilterChange={setFeedFilter}
+              onSubmitPost={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
+                await createPost({
+                  author: currentUser,
+                  content,
+                  mediaFile,
+                  encryptPost,
+                  linkMetadata,
+                  privateKey,
+                  allUsers,
+                  onPushNotify: sendPushViaWs,
+                });
+              }}
+              feedContext={postFeedContext}
+              feedActions={postFeedActions}
+              likedPostIds={likedSet}
+              bookmarkedPostIds={bookmarkedSet}
+            />
           )}
 
-          {/* EXPLORE / SEARCH / HASHTAGS */}
           {activeTab === 'explore' && (
-            <div>
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search posts, #hashtags, or @users..."
-                    className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-medium">
-                    {(['all', 'image', 'audio', 'video'] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setMediaFilter(type)}
-                        className={`px-2.5 py-1 rounded-lg capitalize transition-colors ${
-                          mediaFilter === type
-                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {type}
-                      </button>
-                    ))}
-                  </div>
-
-                  {activeHashtag && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveHashtag(null)}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 hover:underline"
-                    >
-                      <span>Filtering #{activeHashtag}</span>
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {trendingHashtags.length > 0 && !searchQuery && !activeHashtag && (
-                <div className="p-4 border-b border-slate-200 dark:border-slate-800">
-                  <h2 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-3">
-                    Trending Hashtags
-                  </h2>
-                  <div className="grid grid-cols-2 gap-3">
-                    {trendingHashtags.map(([tag, count]) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => setActiveHashtag(tag)}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-left hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors"
-                      >
-                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1">
-                          <Hash className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span className="truncate">{tag}</span>
-                        </p>
-                        <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          {count} {count === 1 ? 'post' : 'posts'}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {exploreUsers.length > 0 && (
-                <div className="border-b border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
-                  <div className="px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    People
-                  </div>
-                  {exploreUsers.map((u) => (
-                    <div key={u.uid} className="px-4 py-3 flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectUser(u.uid)}
-                        className="flex items-center gap-3 min-w-0 text-left"
-                      >
-                        <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center font-semibold">
-                          {u.avatarUrl ? (
-                            <img
-                              src={u.avatarUrl}
-                              alt={u.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            u.displayName.slice(0, 1).toUpperCase()
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {u.displayName}
-                          </p>
-                          <p className="text-xs text-slate-500 truncate">@{u.handle}</p>
-                        </div>
-                      </button>
-                      {u.uid !== currentUser.uid && (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleFollow(u)}
-                          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 ${
-                            followingSet.has(u.uid)
-                              ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                              : 'bg-blue-600 text-white hover:bg-blue-700'
-                          }`}
-                        >
-                          {followingSet.has(u.uid) ? 'Following' : 'Follow'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {explorePosts.length === 0 ? (
-                <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No posts match your search or filter criteria.
-                </div>
-              ) : (
-                explorePosts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    currentUser={currentUser}
-                    authorProfile={allUsersByUid.get(post.authorUid)}
-                    privateKey={privateKey}
-                    liked={likedSet.has(post.id)}
-                    bookmarked={bookmarkedSet.has(post.id)}
-                    repostedPost={post.repostOfId ? postsById.get(post.repostOfId) || null : null}
-                    onSelectHashtag={handleSelectHashtag}
-                    onSelectUser={handleSelectUser}
-                    onToggleLike={handleToggleLike}
-                    onToggleBookmark={handleToggleBookmark}
-                    onReply={(p) => {
-                      setReplyTarget(p);
-                      setRepostTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onRepost={(p) => {
-                      setRepostTarget(p);
-                      setReplyTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onUpdatePost={async (p, txt) => {
-                      await updatePostContent(p, txt, currentUser, privateKey);
-                    }}
-                    onDeletePost={async (p) => {
-                      await deletePostItem(p, currentUser);
-                    }}
-                    onOpenThread={(p) => setThreadPost(p)}
-                    onOpenQuotedPost={handleOpenQuotedPost}
-                  />
-                ))
-              )}
-            </div>
+            <ExploreView
+              posts={explorePosts}
+              users={exploreUsers}
+              currentUser={currentUser}
+              privateKey={privateKey}
+              searchQuery={searchQuery}
+              mediaFilter={mediaFilter}
+              activeHashtag={activeHashtag}
+              trendingHashtags={trendingHashtags}
+              followingSet={followingSet}
+              likedPostIds={likedSet}
+              bookmarkedPostIds={bookmarkedSet}
+              feedContext={postFeedContext}
+              feedActions={postFeedActions}
+              onSearchChange={setSearchQuery}
+              onMediaFilterChange={setMediaFilter}
+              onClearHashtag={() => setActiveHashtag(null)}
+              onSelectHashtag={setActiveHashtag}
+              onSelectUser={handleSelectUser}
+              onToggleFollow={(user) => void handleToggleFollow(user)}
+            />
           )}
 
-          {/* NOTIFICATIONS */}
           {activeTab === 'notifications' && (
-            <div>
-              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <h1 className="font-display text-lg font-bold">Notifications</h1>
-                {unreadNotifCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void markAllNotificationsRead(notifications)}
-                    className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                  >
-                    Mark all read
-                  </button>
-                )}
-              </div>
-
-              {notifications.length === 0 ? (
-                <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No notifications yet. Mentions, replies, follows, likes, and DMs appear here in
-                  real time.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {notifications.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => {
-                        if (!n.read) void markNotificationRead(n.id);
-                        if (n.type === 'dm') {
-                          setDmPeerUid(n.actorUid);
-                          setActiveTab('messages');
-                        } else if (n.postId) {
-                          const post = postsById.get(n.postId);
-                          if (post) setThreadPost(post);
-                          else handleSelectUser(n.actorUid);
-                        } else {
-                          handleSelectUser(n.actorUid);
-                        }
-                      }}
-                      className={`w-full px-4 py-3.5 text-left flex items-start gap-3 transition-colors ${
-                        n.read
-                          ? 'hover:bg-slate-50 dark:hover:bg-slate-900/40'
-                          : 'bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center text-xs font-bold">
-                        {n.actorAvatar ? (
-                          <img
-                            src={n.actorAvatar}
-                            alt={n.actorName}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          n.actorName.slice(0, 1).toUpperCase()
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-slate-900 dark:text-slate-100">
-                          <span className="font-semibold">{n.actorName}</span>{' '}
-                          <span className="text-slate-500">@{n.actorHandle}</span>{' '}
-                          {n.type === 'mention' && 'mentioned you in a post'}
-                          {n.type === 'reply' && 'replied to your post'}
-                          {n.type === 'like' && 'liked your post'}
-                          {n.type === 'repost' && 'reposted your post'}
-                          {n.type === 'follow' && 'started following you'}
-                          {n.type === 'dm' && 'sent you an encrypted direct message'}
-                        </p>
-                        {n.snippet && (
-                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {n.snippet}
-                          </p>
-                        )}
-                      </div>
-                      <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">
-                        {formatRelativeTime(n.createdAt)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <NotificationsView
+              notifications={notifications}
+              unreadCount={unreadNotifCount}
+              onMarkAllRead={() => void markAllNotificationsRead(notifications)}
+              onOpenNotification={handleOpenNotification}
+            />
           )}
 
-          {/* DIRECT MESSAGES */}
           {activeTab === 'messages' && (
             <DirectMessagesView
               currentUser={currentUser}
@@ -1220,56 +790,18 @@ function KestrelApp() {
             />
           )}
 
-          {/* BOOKMARKS */}
           {activeTab === 'bookmarks' && (
-            <div>
-              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
-                <h1 className="font-display text-lg font-bold">Bookmarks</h1>
-              </div>
-              {bookmarkedPosts.length === 0 ? (
-                <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Bookmark posts to keep them saved privately in your account.
-                </div>
-              ) : (
-                bookmarkedPosts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    currentUser={currentUser}
-                    authorProfile={allUsersByUid.get(post.authorUid)}
-                    privateKey={privateKey}
-                    liked={likedSet.has(post.id)}
-                    bookmarked={bookmarkedSet.has(post.id)}
-                    repostedPost={post.repostOfId ? postsById.get(post.repostOfId) || null : null}
-                    onSelectHashtag={handleSelectHashtag}
-                    onSelectUser={handleSelectUser}
-                    onToggleLike={handleToggleLike}
-                    onToggleBookmark={handleToggleBookmark}
-                    onReply={(p) => {
-                      setReplyTarget(p);
-                      setRepostTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onRepost={(p) => {
-                      setRepostTarget(p);
-                      setReplyTarget(null);
-                      setComposeModalOpen(true);
-                    }}
-                    onUpdatePost={async (p, txt) => {
-                      await updatePostContent(p, txt, currentUser, privateKey);
-                    }}
-                    onDeletePost={async (p) => {
-                      await deletePostItem(p, currentUser);
-                    }}
-                    onOpenThread={(p) => setThreadPost(p)}
-                    onOpenQuotedPost={handleOpenQuotedPost}
-                  />
-                ))
-              )}
-            </div>
+            <BookmarksView
+              posts={bookmarkedPosts}
+              currentUser={currentUser}
+              privateKey={privateKey}
+              likedPostIds={likedSet}
+              bookmarkedPostIds={bookmarkedSet}
+              {...postFeedContext}
+              actions={postFeedActions}
+            />
           )}
 
-          {/* PROFILE */}
           {activeTab === 'profile' && (
             <ProfileView
               viewedUser={viewedProfile}
@@ -1289,22 +821,10 @@ function KestrelApp() {
               onSelectUser={handleSelectUser}
               onToggleLike={handleToggleLike}
               onToggleBookmark={handleToggleBookmark}
-              onReply={(p) => {
-                setReplyTarget(p);
-                setRepostTarget(null);
-                setComposeModalOpen(true);
-              }}
-              onRepost={(p) => {
-                setRepostTarget(p);
-                setReplyTarget(null);
-                setComposeModalOpen(true);
-              }}
-              onUpdatePost={async (p, txt) => {
-                await updatePostContent(p, txt, currentUser, privateKey);
-              }}
-              onDeletePost={async (p) => {
-                await deletePostItem(p, currentUser);
-              }}
+              onReply={postFeedActions.onReply}
+              onRepost={postFeedActions.onRepost}
+              onUpdatePost={postFeedActions.onUpdatePost}
+              onDeletePost={postFeedActions.onDeletePost}
               onProfileUpdated={(profile) => {
                 setCurrentUser(profile);
                 setAllUsers((users) =>
@@ -1314,7 +834,6 @@ function KestrelApp() {
             />
           )}
 
-          {/* DATA SOVEREIGNTY */}
           {activeTab === 'sovereignty' && (
             <SovereigntyView
               profile={currentUser}
@@ -1337,409 +856,86 @@ function KestrelApp() {
           )}
         </main>
 
-        {/* Right Discovery & Trends Rail */}
-        <aside className="hidden lg:block w-[320px] xl:w-[350px] shrink-0 sticky top-0 h-screen overflow-y-auto px-5 py-5 space-y-5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (activeTab !== 'explore' && e.target.value.trim()) {
-                  setActiveTab('explore');
-                }
-              }}
-              placeholder="Search Kestrel..."
-              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40">
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Trending Hashtags
-            </h2>
-            {trendingHashtags.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                Include #hashtags in posts to populate live trends.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {trendingHashtags.map(([tag, count]) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => handleSelectHashtag(tag)}
-                    className="w-full flex items-center justify-between text-left group"
-                  >
-                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                      #{tag}
-                    </span>
-                    <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                      {count}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40">
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Registered Members
-            </h2>
-            <div className="mt-3 space-y-3">
-              {allUsers
-                .filter((u) => u.uid !== currentUser.uid)
-                .slice(0, 5)
-                .map((u) => (
-                  <div key={u.uid} className="flex items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectUser(u.uid)}
-                      className="flex items-center gap-2.5 min-w-0 text-left"
-                    >
-                      <div className="w-8 h-8 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center text-xs font-bold">
-                        {u.avatarUrl ? (
-                          <img
-                            src={u.avatarUrl}
-                            alt={u.displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          u.displayName.slice(0, 1).toUpperCase()
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {u.displayName}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">@{u.handle}</p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleFollow(u)}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold shrink-0 ${
-                        followingSet.has(u.uid)
-                          ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                          : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                      }`}
-                    >
-                      {followingSet.has(u.uid) ? 'Following' : 'Follow'}
-                    </button>
-                  </div>
-                ))}
-              {allUsers.filter((u) => u.uid !== currentUser.uid).length === 0 && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Invite teammates or sign in from another account to discover members.
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                {privateKey ? (
-                  <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                )}
-                <span>{privateKey ? 'Vault Unlocked' : 'Vault Locked'}</span>
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 truncate">
-                {currentUser.keyFingerprint.slice(0, 19)}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => (privateKey ? setActiveTab('sovereignty') : setShowUnlockPrompt(true))}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-            >
-              {privateKey ? 'Manage' : 'Unlock'}
-            </button>
-          </div>
-        </aside>
+        <DiscoveryRail
+          searchQuery={searchQuery}
+          trendingHashtags={trendingHashtags}
+          allUsers={allUsers}
+          currentUser={currentUser}
+          followingSet={followingSet}
+          privateKeyUnlocked={Boolean(privateKey)}
+          keyFingerprint={currentUser.keyFingerprint}
+          onSearchChange={(query) => {
+            setSearchQuery(query);
+            if (activeTab !== 'explore' && query.trim()) setActiveTab('explore');
+          }}
+          onSelectHashtag={handleSelectHashtag}
+          onSelectUser={handleSelectUser}
+          onToggleFollow={(user) => void handleToggleFollow(user)}
+          onManageVault={() =>
+            privateKey ? setActiveTab('sovereignty') : setShowUnlockPrompt(true)
+          }
+        />
       </div>
 
-      {/* Mobile Floating Compose Button */}
-      {activeTab !== 'messages' && (
-        <button
-          type="button"
-          onClick={() => {
-            setReplyTarget(null);
-            setRepostTarget(null);
-            setComposeModalOpen(true);
-          }}
-          aria-label="Compose post"
-          className="md:hidden fixed right-4 bottom-[74px] z-30 w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg flex items-center justify-center"
-        >
-          <Feather className="w-5 h-5" />
-        </button>
-      )}
-
-      {/* Mobile Fixed Bottom Tab Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 pb-safe bg-white/95 dark:bg-[#090D16]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center">
-        {(
-          [
-            { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" /> },
-            { id: 'explore', label: 'Explore', icon: <Search className="w-5 h-5" /> },
-            {
-              id: 'notifications',
-              label: 'Alerts',
-              icon: <Bell className="w-5 h-5" />,
-              badge: unreadNotifCount,
-            },
-            {
-              id: 'messages',
-              label: 'Messages',
-              icon: <Mail className="w-5 h-5" />,
-              badge: unreadDmNotifCount,
-            },
-            { id: 'bookmarks', label: 'Saved', icon: <Bookmark className="w-5 h-5" /> },
-          ] as const
-        ).map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`h-full flex flex-col items-center justify-center relative ${
-                active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              {tab.icon}
-              <span className="text-[10px] font-medium mt-0.5">{tab.label}</span>
-              {'badge' in tab && tab.badge !== undefined && tab.badge > 0 && (
-                <span className="absolute top-1.5 right-4 font-mono text-[10px] font-bold text-blue-600 dark:text-blue-400">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Compose / Reply / Repost Modal */}
       {composeModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 pt-12">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xl">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="font-display text-sm font-bold">
-                {replyTarget ? 'Reply' : repostTarget ? 'Repost with comment' : 'New Post'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setComposeModalOpen(false);
-                  setReplyTarget(null);
-                  setRepostTarget(null);
-                }}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <PostComposer
-              currentUser={currentUser}
-              vaultUnlocked={Boolean(privateKey)}
-              replyTo={replyTarget}
-              repostOf={repostTarget}
-              onCancelContext={() => {
-                setComposeModalOpen(false);
-                setReplyTarget(null);
-                setRepostTarget(null);
-              }}
-              onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
-                await createPost({
-                  author: currentUser,
-                  content,
-                  mediaFile,
-                  encryptPost,
-                  linkMetadata,
-                  privateKey,
-                  parentPost: replyTarget,
-                  repostOf: repostTarget,
-                  allUsers,
-                  onPushNotify: sendPushViaWs,
-                });
-              }}
-            />
-          </div>
-        </div>
+        <ComposePostModal
+          currentUser={currentUser}
+          privateKey={privateKey}
+          replyTarget={replyTarget}
+          repostTarget={repostTarget}
+          onCancel={handleCancelCompose}
+          onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
+            await createPost({
+              author: currentUser,
+              content,
+              mediaFile,
+              encryptPost,
+              linkMetadata,
+              privateKey,
+              parentPost: replyTarget,
+              repostOf: repostTarget,
+              allUsers,
+              onPushNotify: sendPushViaWs,
+            });
+          }}
+        />
       )}
 
-      {/* Post Thread Modal */}
       {threadPost && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xl">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="font-display text-sm font-bold">Post Thread</span>
-              <button
-                type="button"
-                onClick={() => setThreadPost(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="overflow-y-auto flex-1">
-              <PostCard
-                post={threadPost}
-                currentUser={currentUser}
-                authorProfile={allUsersByUid.get(threadPost.authorUid)}
-                privateKey={privateKey}
-                liked={likedSet.has(threadPost.id)}
-                bookmarked={bookmarkedSet.has(threadPost.id)}
-                repostedPost={
-                  threadPost.repostOfId ? postsById.get(threadPost.repostOfId) || null : null
-                }
-                onSelectHashtag={(t) => {
-                  setThreadPost(null);
-                  handleSelectHashtag(t);
-                }}
-                onSelectUser={(u) => {
-                  setThreadPost(null);
-                  handleSelectUser(u);
-                }}
-                onToggleLike={handleToggleLike}
-                onToggleBookmark={handleToggleBookmark}
-                onReply={(p) => {
-                  setThreadPost(null);
-                  setReplyTarget(p);
-                  setRepostTarget(null);
-                  setComposeModalOpen(true);
-                }}
-                onRepost={(p) => {
-                  setThreadPost(null);
-                  setRepostTarget(p);
-                  setReplyTarget(null);
-                  setComposeModalOpen(true);
-                }}
-                onUpdatePost={async (p, txt) => {
-                  await updatePostContent(p, txt, currentUser, privateKey);
-                }}
-                onDeletePost={async (p) => {
-                  await deletePostItem(p, currentUser);
-                  setThreadPost(null);
-                }}
-                onOpenQuotedPost={handleOpenQuotedPost}
-              />
-              <PostComposer
-                currentUser={currentUser}
-                vaultUnlocked={Boolean(privateKey)}
-                replyTo={threadPost}
-                placeholder={`Reply to @${threadPost.authorHandle}...`}
-                onSubmit={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
-                  await createPost({
-                    author: currentUser,
-                    content,
-                    mediaFile,
-                    encryptPost,
-                    linkMetadata,
-                    privateKey,
-                    parentPost: threadPost,
-                    allUsers,
-                    onPushNotify: sendPushViaWs,
-                  });
-                }}
-              />
-              {threadReplies.map((r) => (
-                <PostCard
-                  key={r.id}
-                  post={r}
-                  currentUser={currentUser}
-                  authorProfile={allUsersByUid.get(r.authorUid)}
-                  privateKey={privateKey}
-                  liked={likedSet.has(r.id)}
-                  bookmarked={bookmarkedSet.has(r.id)}
-                  repostedPost={r.repostOfId ? postsById.get(r.repostOfId) || null : null}
-                  onSelectHashtag={(t) => {
-                    setThreadPost(null);
-                    handleSelectHashtag(t);
-                  }}
-                  onSelectUser={(u) => {
-                    setThreadPost(null);
-                    handleSelectUser(u);
-                  }}
-                  onToggleLike={handleToggleLike}
-                  onToggleBookmark={handleToggleBookmark}
-                  onReply={(p) => {
-                    setThreadPost(null);
-                    setReplyTarget(p);
-                    setRepostTarget(null);
-                    setComposeModalOpen(true);
-                  }}
-                  onRepost={(p) => {
-                    setThreadPost(null);
-                    setRepostTarget(p);
-                    setReplyTarget(null);
-                    setComposeModalOpen(true);
-                  }}
-                  onUpdatePost={async (p, txt) => {
-                    await updatePostContent(p, txt, currentUser, privateKey);
-                  }}
-                  onDeletePost={async (p) => {
-                    await deletePostItem(p, currentUser);
-                  }}
-                  onOpenQuotedPost={handleOpenQuotedPost} // Handle opening quoted posts in the thread view
-                />
-              ))}
-            </div>
-          </div>
-        </div>
+        <PostThreadModal
+          post={threadPost}
+          replies={threadReplies}
+          currentUser={currentUser}
+          privateKey={privateKey}
+          likedPostIds={likedSet}
+          bookmarkedPostIds={bookmarkedSet}
+          feedContext={postFeedContext}
+          actions={postFeedActions}
+          onClose={() => setThreadPost(null)}
+          onSubmitReply={async ({ content, mediaFile, encryptPost, linkMetadata }) => {
+            await createPost({
+              author: currentUser,
+              content,
+              mediaFile,
+              encryptPost,
+              linkMetadata,
+              privateKey,
+              parentPost: threadPost,
+              allUsers,
+              onPushNotify: sendPushViaWs,
+            });
+          }}
+        />
       )}
 
-      {/* Vault Unlock Modal */}
       {showUnlockPrompt && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setUnlockError(null);
-              try {
-                await handleUnlockVault(unlockPin);
-              } catch {
-                setUnlockError('Incorrect Vault passphrase.');
-              }
-            }}
-            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold">Unlock E2EE Vault</h2>
-              <button
-                type="button"
-                onClick={() => setShowUnlockPrompt(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Enter your Vault Passphrase to decrypt private messages and encrypted notes on this
-              device.
-            </p>
-            <input
-              type="password"
-              required
-              autoFocus
-              value={unlockPin}
-              onChange={(e) => setUnlockPin(e.target.value)}
-              placeholder="Vault passphrase"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-            {unlockError && <p className="text-xs text-red-600">{unlockError}</p>}
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
-            >
-              Unlock Private Keys
-            </button>
-          </form>
-        </div>
+        <UnlockVaultModal
+          passphrase={unlockPin}
+          error={unlockError}
+          onPassphraseChange={setUnlockPin}
+          onSubmit={handleUnlockSubmit}
+          onClose={() => setShowUnlockPrompt(false)}
+        />
       )}
     </div>
   );
