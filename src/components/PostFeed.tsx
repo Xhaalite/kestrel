@@ -4,7 +4,7 @@ import type { IdentityPrivateKey } from '../lib/hybridCrypto';
 
 export type PostFeedActions = Omit<
   PostCardProps,
-  'post' | 'authorProfile' | 'liked' | 'bookmarked' | 'repostedPost'
+  'post' | 'currentUser' | 'authorProfile' | 'privateKey' | 'liked' | 'bookmarked' | 'repostedPost'
 >;
 
 interface PostFeedProps extends PostFeedActions {
