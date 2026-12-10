@@ -5,7 +5,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY . .
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
 RUN npm run build
 
 FROM node:22-trixie-slim AS production-deps

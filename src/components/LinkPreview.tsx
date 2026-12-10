@@ -22,28 +22,8 @@ export const LinkPreview: React.FC<LinkPreviewProps> = ({ metadata, onRemove }) 
     return null;
   }
   if (!['http:', 'https:'].includes(link.protocol) || link.username || link.password) return null;
-  let image = '';
-  try {
-    const imageUrl = new URL(metadata.image);
-    if (['http:', 'https:'].includes(imageUrl.protocol) && !imageUrl.username && !imageUrl.password)
-      image = imageUrl.href;
-  } catch {
-    image = '';
-  }
-
   return (
     <div className="border border-slate-300 dark:border-slate-600 rounded-lg overflow-hidden hover:border-slate-400 dark:hover:border-slate-500 transition-colors">
-      {image && (
-        <img
-          src={image}
-          alt={metadata.title}
-          className="w-full h-40 object-cover"
-          onError={(e) => {
-            (e.target as HTMLImageElement).style.display = 'none';
-          }}
-        />
-      )}
-
       <div className="p-3 bg-slate-50 dark:bg-slate-900">
         {metadata.title && (
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 mb-1">

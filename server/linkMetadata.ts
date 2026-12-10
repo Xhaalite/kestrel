@@ -33,6 +33,7 @@ for (const [address, prefix] of [
   blocked.addSubnet(address, prefix, 'ipv6');
 const globalIpv6 = new BlockList();
 globalIpv6.addSubnet('2000::', 3, 'ipv6');
+let pendingLookups = 0;
 
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address);
@@ -70,20 +71,26 @@ async function resolvePublicAddress(
   if (family) {
     addresses = [{ address: hostname, family }];
   } else {
+    if (pendingLookups >= 8) throw new LinkFetchError('Too many pending DNS lookups.');
     try {
       addresses = await new Promise((resolve, reject) => {
         const abort = () => reject(new LinkFetchError('Link preview timed out.'));
         signal.addEventListener('abort', abort, { once: true });
-        lookup(hostname, { all: true, verbatim: true }).then(
-          (results) => {
+        // The preview can time out while the OS resolver is still working.
+        pendingLookups++;
+        lookup(hostname, { all: true, verbatim: true })
+          .finally(() => {
+            pendingLookups--;
             signal.removeEventListener('abort', abort);
-            resolve(results);
-          },
-          (error: unknown) => {
-            signal.removeEventListener('abort', abort);
-            reject(error);
-          },
-        );
+          })
+          .then(
+            (results) => {
+              resolve(results);
+            },
+            (error: unknown) => {
+              reject(error);
+            },
+          );
       });
     } catch (error) {
       if (error instanceof LinkFetchError) throw error;
@@ -119,7 +126,7 @@ async function fetchPage(
       (response) => {
         const status = response.statusCode || 0;
         if (status >= 300 && status < 400) {
-          response.resume();
+          response.destroy();
           resolve({ status, location: response.headers.location, html: '' });
           return;
         }
@@ -128,7 +135,7 @@ async function fetchPage(
           status >= 300 ||
           !response.headers['content-type']?.toLowerCase().includes('text/html')
         ) {
-          response.resume();
+          response.destroy();
           reject(new LinkFetchError('URL must point to an accessible HTML page.'));
           return;
         }

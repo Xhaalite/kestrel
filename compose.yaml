@@ -12,6 +12,10 @@ services:
     volumes:
       - kestrel-data:/data
       - kestrel-uploads:/app/uploads
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:

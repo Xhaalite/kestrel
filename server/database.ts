@@ -3,7 +3,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const databasePath = path.resolve(process.env.DATABASE_PATH || 'data/kestrel.sqlite');
-fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
+fs.closeSync(fs.openSync(databasePath, 'a', 0o600));
 
 export const database = new DatabaseSync(databasePath);
 
@@ -136,6 +137,8 @@ database.exec(`
     created_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages(conv_id, created_at);
+  CREATE INDEX IF NOT EXISTS messages_media_access_idx ON messages(media_url, sender_uid, recipient_uid)
+    WHERE media_url <> '';
 
   CREATE TABLE IF NOT EXISTS notifications (
     id TEXT PRIMARY KEY,

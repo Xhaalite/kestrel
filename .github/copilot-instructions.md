@@ -8,6 +8,16 @@
 - **Consistency:** Follow established project conventions and patterns to maintain a coherent and predictable codebase.
 - **Incremental changes:** Prefer small, incremental changes over large, sweeping modifications to reduce risk and improve reviewability.
 
+## Security Practices
+
+- Treat all external input as untrusted and validate it rigorously.
+- Avoid exposing sensitive information in logs, error messages, or client-side code.
+- Use secure defaults for configuration and dependencies, and keep them up-to-date.
+- Apply the principle of least privilege for access control and resource usage.
+- Regularly review and audit code for potential security vulnerabilities, including injection attacks, XSS, CSRF, and improper authentication/authorization.
+- Keep dependencies and third-party libraries up-to-date and monitor for security advisories.
+- Regularly review and update security-related configurations, such as CORS, CSP, and authentication settings.
+
 ## TypeScript & Type Safety
 
 - Treat `strict: true` (and `noUncheckedIndexedAccess` if enabled) as non-negotiable.

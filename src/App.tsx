@@ -63,7 +63,18 @@ function KestrelApp() {
   const [vault, setVault] = useState<UserVault | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [needsRegistration, setNeedsRegistration] = useState(false);
-  const [privateKey, setPrivateKey] = useState<IdentityPrivateKey | null>(null);
+  const [unlockedIdentity, setUnlockedIdentity] = useState<{
+    account: AuthAccount;
+    publicKey: string;
+    key: IdentityPrivateKey;
+  } | null>(null);
+  const privateKey =
+    unlockedIdentity &&
+    unlockedIdentity.account === accountUser &&
+    currentUser?.uid === accountUser?.uid &&
+    unlockedIdentity.publicKey === currentUser?.publicKeyJwk
+      ? unlockedIdentity.key
+      : null;
   const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
   const [unlockPin, setUnlockPin] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -152,7 +163,7 @@ function KestrelApp() {
       if (!accountUser) {
         setCurrentUser(null);
         setVault(null);
-        setPrivateKey(null);
+        setUnlockedIdentity(null);
         setNeedsRegistration(false);
         setPublicPosts([]);
         setPrivatePosts([]);
@@ -413,21 +424,25 @@ function KestrelApp() {
     });
     setCurrentUser(res.profile);
     setVault(res.vault);
-    setPrivateKey(res.privateKey);
+    setUnlockedIdentity({
+      account: accountUser,
+      publicKey: res.profile.publicKeyJwk,
+      key: res.privateKey,
+    });
     setNeedsRegistration(false);
   };
 
   const handleUnlockVault = async (passphrase: string) => {
-    if (!vault || !currentUser) return;
+    if (!accountUser || !vault || !currentUser) return;
     const key = await unlockVaultWithPassphrase(vault, currentUser.publicKeyJwk, passphrase);
-    setPrivateKey(key);
+    setUnlockedIdentity({ account: accountUser, publicKey: currentUser.publicKeyJwk, key });
     setShowUnlockPrompt(false);
     setUnlockPin('');
     setUnlockError(null);
   };
 
   const handleRekeyIdentity = async (oldPassphrase: string, newPassphrase: string) => {
-    if (!vault || !currentUser) return;
+    if (!accountUser || !vault || !currentUser) return;
     const oldIdentity = await unlockVaultWithPassphrase(
       vault,
       currentUser.publicKeyJwk,
@@ -439,7 +454,11 @@ function KestrelApp() {
       users.map((user) => (user.uid === result.profile.uid ? result.profile : user)),
     );
     setVault(result.vault);
-    setPrivateKey(result.privateKey);
+    setUnlockedIdentity({
+      account: accountUser,
+      publicKey: result.profile.publicKeyJwk,
+      key: result.privateKey,
+    });
   };
 
   const handleSignOut = async () => {
@@ -848,10 +867,14 @@ function KestrelApp() {
                   users.map((user) => (user.uid === newProfile.uid ? newProfile : user)),
                 );
                 setVault(newVault);
-                setPrivateKey(newKey);
+                setUnlockedIdentity({
+                  account: accountUser,
+                  publicKey: newProfile.publicKeyJwk,
+                  key: newKey,
+                });
               }}
               onRequestUnlock={() => setShowUnlockPrompt(true)}
-              onLockLocalKey={() => setPrivateKey(null)}
+              onLockLocalKey={() => setUnlockedIdentity(null)}
             />
           )}
         </main>

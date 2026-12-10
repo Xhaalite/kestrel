@@ -53,6 +53,12 @@ docker compose up --build -d
 
 The database has relational tables and foreign-key cascades for accounts, sessions, profiles, posts, follows, likes, bookmarks, conversations, messages, and notifications. Keep the database and `uploads/` directory backed up together. SQLite is intended for this single-instance personal project; do not run multiple server instances against a shared SQLite file.
 
+Keep registration on a trusted instance. Use HTTPS and set `APP_ORIGIN` to the public origin when running behind a reverse proxy. Newly created database and upload files use owner-only permissions on platforms that support POSIX modes. Review permissions on existing files and use Windows ACLs where applicable.
+
+Attachments are shared through their post or message. A public post or profile image is readable by signed-in users, and a DM attachment is readable by its sender and recipient. Unpublished uploads and private-post attachments are readable by their owner. Removing a message also removes its attachment from the recipient's access unless another message still shares it. Existing attachments that point to external URLs or another account's upload are hidden.
+
+Use **Fetch link preview** when you want Kestrel to contact a public link from the composer. Link previews display text and the destination hostname. URLs already submitted to a preview service or content already delivered in a notification cannot be recalled.
+
 Account passwords remain scrypt-hashed. Browser sessions are random, stored server-side as SHA-256 digests, and sent in HttpOnly, SameSite cookies. Password login is protected by HTTPS in production; ECDH/KEM is not a password-authentication mechanism. The separate E2EE vault passphrase is used only in the browser to encrypt private keys and is not submitted to the server.
 
 Unlocked vault keys stay in the current page's memory. Reloading the page requires the vault passphrase again. Kestrel requests removal of its old IndexedDB key cache when the page loads. After updating, close other Kestrel tabs and reload to let the browser finish cleanup. Previously copied browser profiles or backups can still contain those keys.
