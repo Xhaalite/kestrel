@@ -67,6 +67,7 @@ export async function verifyCredentials(
 export function createSession(accountUid: string): string {
   const token = randomBytes(32).toString('base64url');
   const issuedAt = now();
+  database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(issuedAt);
   // Persist only a digest so a database read cannot be replayed as a session cookie.
   database
     .prepare(
@@ -86,11 +87,7 @@ export function getSession(token: string | undefined): AuthenticatedAccount | nu
        WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
     .get(tokenHash, now()) as AuthenticatedAccount | undefined;
-  if (!account) {
-    database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now());
-    return null;
-  }
-  return account;
+  return account ?? null;
 }
 
 export function revokeSession(token: string | undefined): void {

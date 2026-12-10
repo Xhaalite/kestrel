@@ -21,7 +21,8 @@ interface AuthenticatedRequest extends Request {
 const PORT = Number(process.env.PORT || 3000);
 const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
-fs.mkdirSync(UPLOADS_ROOT, { recursive: true });
+const MEDIA_FILE_ID_RE = /^[a-f0-9]{32}$/;
+fs.mkdirSync(UPLOADS_ROOT, { recursive: true, mode: 0o700 });
 
 const ALLOWED_MIMES: Record<
   string,
@@ -40,7 +41,7 @@ const ALLOWED_MIMES: Record<
   'video/mp4': { category: 'video', maxBytes: 25 * 1024 * 1024 },
   'video/webm': { category: 'video', maxBytes: 25 * 1024 * 1024 },
   'video/quicktime': { category: 'video', maxBytes: 25 * 1024 * 1024 },
-  'application/octet-stream': { category: 'encrypted', maxBytes: 25 * 1024 * 1024 },
+  'application/octet-stream': { category: 'encrypted', maxBytes: 25 * 1024 * 1024 + 16 },
 };
 
 function parseCookies(header: string | undefined): Map<string, string> {
@@ -75,9 +76,26 @@ function authenticatedUid(req: AuthenticatedRequest): string {
   return req.account.uid;
 }
 
+function configuredOrigin(host: string | undefined): string | undefined {
+  if (process.env.APP_ORIGIN) return process.env.APP_ORIGIN;
+  if (host && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i.test(host)) {
+    return `http://${host.toLowerCase()}`;
+  }
+  return undefined;
+}
+
 function guardOrigin(req: Request, res: Response, next: NextFunction): void {
+  const expectedOrigin = configuredOrigin(req.get('host'));
+  if (!expectedOrigin) {
+    res.status(403).json({ error: 'Configure APP_ORIGIN to serve a non-loopback host.' });
+    return;
+  }
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     next();
+    return;
+  }
+  if (req.get('sec-fetch-site') === 'cross-site') {
+    res.status(403).json({ error: 'Request origin is not allowed.' });
     return;
   }
   const origin = req.get('origin');
@@ -85,17 +103,8 @@ function guardOrigin(req: Request, res: Response, next: NextFunction): void {
     next();
     return;
   }
-  let originUrl: URL;
-  try {
-    originUrl = new URL(origin);
-  } catch {
-    res.status(403).json({ error: 'Request origin is not allowed.' });
-    return;
-  }
-  const expectedOrigin =
-    process.env.APP_ORIGIN || `${req.secure ? 'https' : 'http'}://${req.get('host')}`;
   // Same-origin checks complement SameSite cookies for state-changing requests.
-  if (originUrl.origin !== expectedOrigin) {
+  if (origin !== expectedOrigin) {
     res.status(403).json({ error: 'Request origin is not allowed.' });
     return;
   }
@@ -154,8 +163,8 @@ function profileFromRow(row: Record<string, unknown> | undefined): Record<string
     handle: row.handle,
     displayName: row.display_name,
     bio: row.bio,
-    avatarUrl: row.avatar_url,
-    bannerUrl: row.banner_url,
+    avatarUrl: storedMediaUrl(row.uid, row.avatar_url),
+    bannerUrl: storedMediaUrl(row.uid, row.banner_url),
     publicKeyJwk: row.public_key_jwk,
     keyFingerprint: row.key_fingerprint,
     isDiscoverable: Boolean(row.is_discoverable),
@@ -194,7 +203,7 @@ function getVault(uid: string): Record<string, unknown> | null {
 function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
   const linkMetadataStr = String(row.link_metadata || '');
   let linkMetadata = null;
-  if (linkMetadataStr) {
+  if (linkMetadataStr && !row.is_encrypted) {
     try {
       linkMetadata = JSON.parse(readLinkMetadata(linkMetadataStr));
     } catch (error) {
@@ -208,7 +217,7 @@ function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
     authorUid: row.author_uid,
     authorHandle: row.author_handle,
     authorName: row.author_name,
-    authorAvatar: row.author_avatar,
+    authorAvatar: storedMediaUrl(row.author_uid, row.author_avatar),
     content: row.content,
     encryptionIv: row.encryption_iv,
     isEncrypted: Boolean(row.is_encrypted),
@@ -216,7 +225,7 @@ function postFromRow(row: Record<string, unknown>): Record<string, unknown> {
     hashtags: JSON.parse(String(row.hashtags)),
     mentions: JSON.parse(String(row.mentions)),
     linkMetadata,
-    mediaUrl: row.media_url,
+    mediaUrl: storedMediaUrl(row.author_uid, row.media_url),
     mediaType: row.media_type,
     mediaName: row.media_name,
     mediaIv: row.media_iv,
@@ -250,7 +259,7 @@ function notificationFromRow(row: Record<string, unknown>): Record<string, unkno
     actorUid: row.actor_uid,
     actorHandle: row.actor_handle,
     actorName: row.actor_name,
-    actorAvatar: row.actor_avatar,
+    actorAvatar: storedMediaUrl(row.actor_uid, row.actor_avatar),
     type: row.type,
     postId: row.post_id,
     snippet: row.snippet,
@@ -293,12 +302,66 @@ function requireSafeId(value: unknown): string {
 }
 
 function validateProfileMediaUrl(uid: string, url: string): void {
-  if (!url) return;
-  const prefix = `/api/media/${uid}/`;
-  const fileId = url.startsWith(prefix) ? url.slice(prefix.length) : '';
-  if (!SAFE_ID_RE.test(fileId) || fileId.endsWith('_meta')) {
-    throw new RequestValidationError('Profile images must be uploaded to this account first.');
+  if (url && !storedMediaUrl(uid, url)) {
+    throw new RequestValidationError('Media must be uploaded to this account first.');
   }
+}
+
+function storedMediaUrl(uid: unknown, url: unknown): string {
+  if (typeof uid !== 'string' || !SAFE_ID_RE.test(uid) || typeof url !== 'string') return '';
+  const prefix = `/api/media/${uid}/`;
+  return url.startsWith(prefix) && MEDIA_FILE_ID_RE.test(url.slice(prefix.length)) ? url : '';
+}
+
+function readAttachmentUrl(
+  uid: string,
+  value: unknown,
+  mediaType: string,
+  encrypted: boolean,
+): string {
+  const url = readString(value ?? '', 500, 'Media URL');
+  validateProfileMediaUrl(uid, url);
+  if (!url) return url;
+  const metadata = readMediaMetadata(uid, url.split('/').at(-1) ?? '');
+  const expectedCategory = encrypted ? 'encrypted' : mediaType;
+  if (!metadata || metadata.category !== expectedCategory || mediaType === 'none') {
+    throw new RequestValidationError('Attachment format does not match its post or message.');
+  }
+  return url;
+}
+
+function readMediaMetadata(uid: string, fileId: string) {
+  const metadataPath = safeMediaPath(uid, `${fileId}_meta`);
+  if (!metadataPath || !fs.existsSync(metadataPath)) return null;
+  const data: unknown = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  if (!data || typeof data !== 'object' || !('mimeType' in data)) return null;
+  const mimeType = data.mimeType;
+  if (typeof mimeType !== 'string' || !Object.hasOwn(ALLOWED_MIMES, mimeType)) return null;
+  return { mimeType, category: ALLOWED_MIMES[mimeType].category };
+}
+
+function canReadMedia(viewer: string, owner: string, url: string, encrypted: boolean): boolean {
+  if (viewer === owner) return true;
+  if (encrypted) {
+    return Boolean(
+      database
+        .prepare(
+          "SELECT 1 FROM messages WHERE media_url <> '' AND media_url = ? AND sender_uid = ? AND recipient_uid = ?",
+        )
+        .get(url, owner, viewer),
+    );
+  }
+  return Boolean(
+    database
+      .prepare(
+        `SELECT 1 FROM profiles WHERE uid = ? AND (avatar_url = ? OR banner_url = ?)
+     UNION ALL
+     SELECT 1 FROM posts WHERE author_uid = ? AND visibility = 'public'
+       AND (media_url = ? OR author_avatar = ?)
+     LIMIT 1`,
+      )
+      .get(owner, url, url, owner, url, url),
+  );
 }
 
 function handleValidationError(res: Response, error: unknown): void {
@@ -306,7 +369,7 @@ function handleValidationError(res: Response, error: unknown): void {
     res.status(400).json({ error: error.message });
     return;
   }
-  console.error('API operation failed:', error);
+  console.error('API operation failed:', error instanceof Error ? error.name : 'Unknown error');
   res.status(500).json({ error: 'The request could not be completed.' });
 }
 
@@ -324,8 +387,15 @@ function safeMediaPath(uid: string, fileId: string): string | null {
 
 export function createApp() {
   const app = express();
+  let activePreviews = 0;
+  let activeUploads = 0;
   app.disable('x-powered-by');
   app.disable('etag');
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    next();
+  });
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -333,11 +403,26 @@ export function createApp() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "script-src 'self'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' https://fonts.gstatic.com",
+          "img-src 'self' blob: data:",
+          "media-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'none'",
+          "frame-ancestors 'none'",
+          "form-action 'self'",
+        ].join('; '),
+      );
     }
     next();
   });
   app.use(guardOrigin);
-  app.use(express.json({ limit: '1mb', strict: true }));
+  app.use(express.json({ limit: '1mb', strict: true, inflate: false }));
 
   app.get('/api/health', (_req, res) => {
     database.prepare('SELECT 1').get();
@@ -554,6 +639,12 @@ export function createApp() {
     if (!body) return;
     try {
       const uid = authenticatedUid(req);
+      const previousPublicKey = readString(
+        body.previousPublicKey,
+        32768,
+        'Previous public key',
+        true,
+      );
       const publicKeyJwk = readString(body.publicKeyJwk, 32768, 'Public key', true);
       const keyFingerprint = readString(body.keyFingerprint, 128, 'Key fingerprint', true);
       const encryptedPrivateKey = readString(
@@ -564,18 +655,25 @@ export function createApp() {
       );
       const keySalt = readString(body.keySalt, 256, 'Key salt', true);
       const keyIv = readString(body.keyIv, 256, 'Key IV', true);
-      withTransaction(() => {
-        database
+      const rotated = withTransaction(() => {
+        const result = database
           .prepare(
-            'UPDATE profiles SET public_key_jwk = ?, key_fingerprint = ?, updated_at = ? WHERE uid = ?',
+            `UPDATE profiles SET public_key_jwk = ?, key_fingerprint = ?, updated_at = ?
+             WHERE uid = ? AND public_key_jwk = ? AND EXISTS (SELECT 1 FROM vaults WHERE uid = ?)`,
           )
-          .run(publicKeyJwk, keyFingerprint, now(), uid);
+          .run(publicKeyJwk, keyFingerprint, now(), uid, previousPublicKey, uid);
+        if (!result.changes) return false;
         database
           .prepare(
             'UPDATE vaults SET encrypted_private_key = ?, key_salt = ?, key_iv = ?, updated_at = ? WHERE uid = ?',
           )
           .run(encryptedPrivateKey, keySalt, keyIv, now(), uid);
+        return true;
       });
+      if (!rotated) {
+        res.status(409).json({ error: 'Your vault changed. Reload before rotating your keys.' });
+        return;
+      }
       res.json({ profile: getProfile(uid), vault: getVault(uid) });
     } catch (error) {
       handleValidationError(res, error);
@@ -669,8 +767,8 @@ export function createApp() {
             isEncrypted ? 'private' : 'public',
             JSON.stringify(isEncrypted ? [] : hashtags),
             JSON.stringify(isEncrypted ? [] : mentions),
-            readLinkMetadata(body.linkMetadata ?? ''),
-            readString(body.mediaUrl ?? '', 1000, 'Media URL'),
+            isEncrypted ? '' : readLinkMetadata(body.linkMetadata ?? ''),
+            readAttachmentUrl(uid, body.mediaUrl, mediaType, isEncrypted),
             mediaType,
             readString(body.mediaName ?? '', 120, 'Media name'),
             readString(body.mediaIv ?? '', 256, 'Media IV'),
@@ -688,20 +786,15 @@ export function createApp() {
           database
             .prepare('UPDATE posts SET replies_count = replies_count + 1 WHERE id = ?')
             .run(parentPostId);
-          if (parent) createNotification(uid, parent.author_uid, 'reply', id, content);
+          if (parent && !isEncrypted)
+            createNotification(uid, parent.author_uid, 'reply', id, content);
         }
         if (repostOfId) {
           database
             .prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?')
             .run(repostOfId);
-          if (original)
-            createNotification(
-              uid,
-              original.author_uid,
-              'repost',
-              repostOfId,
-              isEncrypted ? 'Encrypted post' : content,
-            );
+          if (original && !isEncrypted)
+            createNotification(uid, original.author_uid, 'repost', repostOfId, content);
         }
         for (const mention of mentions) {
           const target = database
@@ -960,7 +1053,7 @@ export function createApp() {
         recipientUid: row.recipient_uid,
         ciphertext: row.ciphertext,
         iv: row.iv,
-        mediaUrl: row.media_url,
+        mediaUrl: storedMediaUrl(row.sender_uid, row.media_url),
         mediaType: row.media_type,
         mediaName: row.media_name,
         mediaIv: row.media_iv,
@@ -1019,7 +1112,7 @@ export function createApp() {
               recipientUid,
               ciphertext,
               iv,
-              readString(body.mediaUrl ?? '', 1000, 'Media URL'),
+              readAttachmentUrl(senderUid, body.mediaUrl, mediaType, true),
               mediaType,
               readString(body.mediaName ?? '', 120, 'Media name'),
               readString(body.mediaIv ?? '', 128, 'Media IV'),
@@ -1029,7 +1122,7 @@ export function createApp() {
             .prepare(
               `UPDATE conversations SET last_message_ciphertext = ?, last_message_iv = ?, last_sender_uid = ?, updated_at = ? WHERE id = ?`,
             )
-            .run(ciphertext.slice(0, 2048), iv, senderUid, timestamp, convId);
+            .run(ciphertext, iv, senderUid, timestamp, convId);
           createNotification(senderUid, recipientUid, 'dm');
         });
         res.status(201).json({ id: messageId, convId });
@@ -1044,16 +1137,46 @@ export function createApp() {
     requireAuth,
     (req: AuthenticatedRequest, res) => {
       const uid = authenticatedUid(req);
-      const result = database
-        .prepare('DELETE FROM messages WHERE conv_id = ? AND id = ? AND sender_uid = ?')
-        .run(String(req.params.convId), String(req.params.messageId), uid);
-      if (!Number(result.changes)) {
+      const convId = String(req.params.convId);
+      const deleted = withTransaction(() => {
+        const result = database
+          .prepare('DELETE FROM messages WHERE conv_id = ? AND id = ? AND sender_uid = ?')
+          .run(convId, String(req.params.messageId), uid);
+        if (!result.changes) return false;
+        const latest = database
+          .prepare(
+            `SELECT ciphertext, iv, sender_uid, created_at FROM messages
+           WHERE conv_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+          )
+          .get(convId);
+        database
+          .prepare(
+            `UPDATE conversations SET last_message_ciphertext = ?, last_message_iv = ?,
+           last_sender_uid = ?, updated_at = ? WHERE id = ?`,
+          )
+          .run(
+            latest?.ciphertext ?? '',
+            latest?.iv ?? '',
+            latest?.sender_uid ?? '',
+            latest?.created_at ?? now(),
+            convId,
+          );
+        return true;
+      });
+      if (!deleted) {
         res.status(404).json({ error: 'Message not found.' });
         return;
       }
       res.json({ deleted: true });
     },
   );
+
+  app.patch('/api/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res) => {
+    database
+      .prepare('UPDATE notifications SET is_read = 1 WHERE recipient_uid = ?')
+      .run(authenticatedUid(req));
+    res.json({ ok: true });
+  });
 
   app.patch('/api/notifications/:id', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = requireObjectBody(req, res);
@@ -1068,13 +1191,6 @@ export function createApp() {
     } catch (error) {
       handleValidationError(res, error);
     }
-  });
-
-  app.patch('/api/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res) => {
-    database
-      .prepare('UPDATE notifications SET is_read = 1 WHERE recipient_uid = ?')
-      .run(authenticatedUid(req));
-    res.json({ ok: true });
   });
 
   app.get('/api/account/export', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1110,7 +1226,7 @@ export function createApp() {
           recipientUid: message.recipient_uid,
           ciphertext: message.ciphertext,
           iv: message.iv,
-          mediaUrl: message.media_url,
+          mediaUrl: storedMediaUrl(message.sender_uid, message.media_url),
           mediaType: message.media_type,
           createdAt: message.created_at,
         })),
@@ -1121,26 +1237,77 @@ export function createApp() {
 
   app.delete('/api/account', requireAuth, (req: AuthenticatedRequest, res) => {
     const uid = authenticatedUid(req);
-    withTransaction(() => database.prepare('DELETE FROM accounts WHERE uid = ?').run(uid));
-    fs.rmSync(getUserMediaDir(uid), { recursive: true, force: true });
+    const mediaDir = getUserMediaDir(uid);
+    const stagedMediaDir = path.join(UPLOADS_ROOT, `.deleting-${crypto.randomUUID()}`);
+    const hasMedia = fs.existsSync(mediaDir);
+    if (hasMedia) fs.renameSync(mediaDir, stagedMediaDir);
+
+    try {
+      withTransaction(() => database.prepare('DELETE FROM accounts WHERE uid = ?').run(uid));
+    } catch (error) {
+      if (hasMedia) {
+        try {
+          fs.renameSync(stagedMediaDir, mediaDir);
+        } catch (restoreError) {
+          console.error(
+            'Account media restoration failed:',
+            restoreError instanceof Error ? restoreError.name : 'Unknown error',
+          );
+          res.status(500).json({
+            error: 'Account deletion failed and media restoration could not be completed.',
+          });
+          return;
+        }
+      }
+      handleValidationError(res, error);
+      return;
+    }
+
     revokeSession(parseCookies(req.headers.cookie).get(SESSION_COOKIE));
     res.setHeader(
       'Set-Cookie',
       `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`,
     );
+
+    if (hasMedia) {
+      try {
+        fs.rmSync(stagedMediaDir, { recursive: true, force: true });
+      } catch (error) {
+        console.error(
+          'Account media cleanup failed after account deletion:',
+          error instanceof Error ? error.name : 'Unknown error',
+        );
+        res.status(500).json({
+          error: 'Account was deleted, but its media cleanup did not complete.',
+        });
+        return;
+      }
+    }
+
     res.json({ deleted: true });
   });
 
   app.post(
     '/api/media',
     requireAuth,
-    express.raw({ type: '*/*', limit: '26mb' }),
+    (req, res, next) => {
+      if (activeUploads >= 4) {
+        res.status(429).json({ error: 'Too many active uploads. Please try again later.' });
+        return;
+      }
+      activeUploads++;
+      express.raw({ type: '*/*', limit: '26mb', inflate: false })(req, res, (error?: unknown) => {
+        activeUploads--;
+        next(error);
+      });
+    },
+    requireAuth,
     (req: AuthenticatedRequest, res) => {
       const rawMime = String(req.headers['x-mime-type'] || req.headers['content-type'] || '')
         .split(';')[0]
         .trim()
         .toLowerCase();
-      const rule = ALLOWED_MIMES[rawMime];
+      const rule = Object.hasOwn(ALLOWED_MIMES, rawMime) ? ALLOWED_MIMES[rawMime] : undefined;
       if (!rule) {
         res.status(400).json({ error: 'Unsupported media format.' });
         return;
@@ -1159,7 +1326,7 @@ export function createApp() {
       const uid = authenticatedUid(req);
       const fileId = crypto.randomUUID().replace(/-/g, '');
       const userDir = getUserMediaDir(uid);
-      fs.mkdirSync(userDir, { recursive: true });
+      fs.mkdirSync(userDir, { recursive: true, mode: 0o700 });
       const filePath = safeMediaPath(uid, fileId);
       const metaPath = safeMediaPath(uid, `${fileId}_meta`);
       if (!filePath || !metaPath) {
@@ -1167,38 +1334,56 @@ export function createApp() {
         return;
       }
       fs.writeFileSync(filePath, buffer, { flag: 'wx', mode: 0o600 });
-      fs.writeFileSync(metaPath, JSON.stringify({ mimeType: rawMime, size: buffer.length }), {
-        flag: 'wx',
-        mode: 0o600,
-      });
+      try {
+        fs.writeFileSync(metaPath, JSON.stringify({ mimeType: rawMime, size: buffer.length }), {
+          flag: 'wx',
+          mode: 0o600,
+        });
+      } catch (error) {
+        fs.rmSync(filePath, { force: true });
+        throw error;
+      }
       res
         .status(201)
         .json({ url: `/api/media/${uid}/${fileId}`, size: buffer.length, mimeType: rawMime });
     },
   );
 
-  app.get('/api/media/:uid/:fileId', requireAuth, (req, res) => {
+  app.get('/api/media/:uid/:fileId', requireAuth, (req: AuthenticatedRequest, res) => {
     const uid = String(req.params.uid);
     const fileId = String(req.params.fileId);
     const filePath = safeMediaPath(uid, fileId);
     const metaPath = safeMediaPath(uid, `${fileId}_meta`);
-    if (!filePath || !metaPath || !fs.existsSync(filePath) || !fs.existsSync(metaPath)) {
+    if (
+      !MEDIA_FILE_ID_RE.test(fileId) ||
+      !filePath ||
+      !metaPath ||
+      !fs.existsSync(filePath) ||
+      !fs.existsSync(metaPath)
+    ) {
       res.status(404).json({ error: 'Media not found.' });
       return;
     }
-    let mimeType = 'application/octet-stream';
-    try {
-      const metadata = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as { mimeType?: string };
-      if (metadata.mimeType && ALLOWED_MIMES[metadata.mimeType]) mimeType = metadata.mimeType;
-    } catch (error) {
-      console.error('Media metadata could not be read:', error);
-      res.status(500).json({ error: 'Media metadata could not be read.' });
+    const metadata = readMediaMetadata(uid, fileId);
+    if (
+      !metadata ||
+      !canReadMedia(
+        authenticatedUid(req),
+        uid,
+        `/api/media/${uid}/${fileId}`,
+        metadata.category === 'encrypted',
+      )
+    ) {
+      res.status(404).json({ error: 'Media not found.' });
       return;
     }
-    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Type', metadata.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-    fs.createReadStream(filePath).pipe(res);
+    res.sendFile(filePath, { cacheControl: false }, (error) => {
+      if (!error) return;
+      if (res.headersSent) res.destroy(error);
+      else res.status(404).json({ error: 'Media not found.' });
+    });
   });
 
   app.delete('/api/media/:uid/:fileId', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1209,7 +1394,7 @@ export function createApp() {
     }
     const filePath = safeMediaPath(uid, String(req.params.fileId));
     const metaPath = safeMediaPath(uid, `${String(req.params.fileId)}_meta`);
-    if (!filePath || !metaPath) {
+    if (!MEDIA_FILE_ID_RE.test(String(req.params.fileId)) || !filePath || !metaPath) {
       res.status(400).json({ error: 'Invalid media path.' });
       return;
     }
@@ -1227,13 +1412,18 @@ export function createApp() {
     const body = requireObjectBody(req, res);
     if (!body) return;
 
+    if (activePreviews >= 8) {
+      res.status(429).json({ error: 'Too many active link previews. Please try again later.' });
+      return;
+    }
+    activePreviews++;
     try {
       const url = readString(body.url ?? '', 2048, 'URL', true);
       const parsedUrl = parseHttpUrl(url);
       if (!parsedUrl) throw new RequestValidationError('URL must use HTTP or HTTPS.');
       const page = await fetchLinkPage(parsedUrl);
       const html = page.html;
-      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const titleMatch = html.match(/<title[^<>]*>([^<]+)<\/title>/i);
       const descMatch =
         html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i) ||
         html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
@@ -1258,25 +1448,64 @@ export function createApp() {
     } catch (error) {
       if (error instanceof LinkFetchError) res.status(400).json({ error: error.message });
       else handleValidationError(res, error);
+    } finally {
+      activePreviews--;
     }
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+  app.use('/api', (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : 500;
+    if (status === 400 || status === 413 || status === 415) {
+      res.status(status).json({ error: 'Invalid or unsupported request body.' });
+      return;
+    }
+    console.error('API request failed.');
+    res.status(500).json({ error: 'The request could not be completed.' });
+  });
   return app;
 }
 
-async function startServer() {
-  const app = createApp();
+export function createHttpServer(app: ReturnType<typeof createApp>) {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
-  const socketsByUid = new Map<string, Set<WebSocket>>();
+  type AuthenticatedWebSocket = WebSocket & { accountUid: string; sessionToken: string };
+  const socketsByUid = new Map<string, Set<AuthenticatedWebSocket>>();
+
+  const isActive = (ws: AuthenticatedWebSocket) => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (getSession(ws.sessionToken)?.uid === ws.accountUid) return true;
+    ws.terminate();
+    return false;
+  };
+  const send = (ws: AuthenticatedWebSocket, payload: string) => {
+    if (!isActive(ws)) return;
+    if (ws.bufferedAmount > 256 * 1024) ws.terminate();
+    else ws.send(payload);
+  };
+  const sweep = setInterval(() => {
+    for (const clients of socketsByUid.values()) {
+      for (const client of clients) isActive(client);
+    }
+  }, 30_000);
+  sweep.unref();
+  server.on('close', () => clearInterval(sweep));
 
   const broadcastPresence = () => {
     const payload = JSON.stringify({
       type: 'presence',
-      onlineUids: Array.from(socketsByUid.keys()),
+      onlineUids: Array.from(socketsByUid)
+        .filter(([, clients]) => [...clients].some(isActive))
+        .map(([uid]) => uid),
     });
     for (const clients of socketsByUid.values()) {
-      for (const client of clients) if (client.readyState === WebSocket.OPEN) client.send(payload);
+      for (const client of clients) send(client, payload);
     }
   };
 
@@ -1284,58 +1513,48 @@ async function startServer() {
     const clients = socketsByUid.get(uid);
     if (!clients) return;
     const payload = JSON.stringify(data);
-    for (const client of clients) if (client.readyState === WebSocket.OPEN) client.send(payload);
+    for (const client of clients) send(client, payload);
   };
 
   server.on('upgrade', (request, socket, head) => {
-    const url = new URL(request.url || '/', `http://${request.headers.host}`);
-    if (url.pathname !== '/ws') {
+    if (request.url !== '/ws') {
       socket.destroy();
       return;
     }
-    const cookies = parseCookies(request.headers.cookie);
-    const account = getSession(cookies.get(SESSION_COOKIE));
+    const token = parseCookies(request.headers.cookie).get(SESSION_COOKIE);
+    const account = getSession(token);
     const origin = request.headers.origin;
-    const expectedOrigin = process.env.APP_ORIGIN || `http://${request.headers.host}`;
-    let originAllowed = !origin;
-    if (origin) {
-      try {
-        originAllowed = new URL(origin).origin === expectedOrigin;
-      } catch {
-        originAllowed = false;
-      }
-    }
-    if (!account || !originAllowed) {
+    const expectedOrigin = configuredOrigin(request.headers.host);
+    if (!token || !account || !expectedOrigin || (origin && origin !== expectedOrigin)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
+    if ((socketsByUid.get(account.uid)?.size ?? 0) >= 8 || wss.clients.size >= 512) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(request, socket, head, (ws) => {
-      (ws as AuthenticatedWebSocket).accountUid = account.uid;
-      wss.emit('connection', ws, request);
+      handleConnection(Object.assign(ws, { accountUid: account.uid, sessionToken: token }));
     });
   });
 
-  type AuthenticatedWebSocket = WebSocket & { accountUid?: string };
-  wss.on('connection', (rawSocket: WebSocket) => {
-    const ws = rawSocket as AuthenticatedWebSocket;
+  function handleConnection(ws: AuthenticatedWebSocket) {
     const uid = ws.accountUid;
-    if (!uid) {
-      ws.close(1008, 'Authentication required');
-      return;
-    }
-    let authenticatedUid: string | null = uid;
+    ws.on('error', () => ws.terminate());
     let messageCount = 0;
     let intervalStart = now();
     let clients = socketsByUid.get(uid);
     if (!clients) {
-      clients = new Set<WebSocket>();
+      clients = new Set<AuthenticatedWebSocket>();
       socketsByUid.set(uid, clients);
     }
     clients.add(ws);
     broadcastPresence();
 
     ws.on('message', (raw) => {
+      if (!isActive(ws)) return;
       const currentTime = now();
       if (currentTime - intervalStart > 10_000) {
         intervalStart = currentTime;
@@ -1378,18 +1597,22 @@ async function startServer() {
         ) {
           const recentNotification = database
             .prepare(
-              `SELECT id FROM notifications
+              `SELECT snippet FROM notifications
              WHERE actor_uid = ? AND recipient_uid = ? AND type = ? AND created_at >= ?
              ORDER BY created_at DESC LIMIT 1`,
             )
-            .get(uid, message.recipientUid, message.notifType, now() - 30_000);
+            .get(uid, message.recipientUid, message.notifType, now() - 30_000) as
+            { snippet: string } | undefined;
           if (!recentNotification) return;
           const profile = getProfile(uid);
           sendToUser(message.recipientUid, {
             type: 'notify',
             actorName: profile?.displayName || 'Someone',
             notifType: message.notifType,
-            snippet: typeof message.snippet === 'string' ? message.snippet.slice(0, 140) : '',
+            snippet:
+              message.notifType === 'dm'
+                ? 'New encrypted direct message'
+                : recentNotification.snippet,
           });
         }
       } catch {
@@ -1398,15 +1621,17 @@ async function startServer() {
     });
 
     ws.on('close', () => {
-      if (authenticatedUid) {
-        socketsByUid.get(authenticatedUid)?.delete(ws);
-        if (socketsByUid.get(authenticatedUid)?.size === 0) socketsByUid.delete(authenticatedUid);
-        authenticatedUid = null;
-        broadcastPresence();
-      }
+      clients.delete(ws);
+      if (clients.size === 0) socketsByUid.delete(uid);
+      broadcastPresence();
     });
-  });
+  }
+  return server;
+}
 
+async function startServer() {
+  const app = createApp();
+  const server = createHttpServer(app);
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, { index: false, dotfiles: 'deny' }));
