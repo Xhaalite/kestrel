@@ -3,15 +3,19 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { once } from 'node:events';
 import { after, before, test } from 'node:test';
+import { WebSocket } from 'ws';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 const temporaryDirectory = fs.mkdtempSync(path.join(tmpdir(), 'kestrel-api-'));
+const originalDirectory = process.cwd();
+process.chdir(temporaryDirectory);
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_PATH = path.join(temporaryDirectory, 'test.sqlite');
 
-const { createApp } = await import('../server.ts');
+const { createApp, createHttpServer } = await import('../server.ts');
 const { database } = await import('../server/database.ts');
 const app = createApp();
 let server: Server;
@@ -20,7 +24,7 @@ let baseUrl = '';
 
 before(async () => {
   await new Promise<void>((resolve, reject) => {
-    server = app.listen(0, '127.0.0.1', () => {
+    server = createHttpServer(app).listen(0, '127.0.0.1', () => {
       const address = server.address() as AddressInfo;
       origin = `http://127.0.0.1:${address.port}`;
       baseUrl = origin;
@@ -35,6 +39,7 @@ after(async () => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
   database.close();
+  process.chdir(originalDirectory);
   fs.rmSync(temporaryDirectory, { recursive: true, force: true });
 });
 
@@ -58,14 +63,14 @@ async function request(
   });
 }
 
-async function uploadImage(cookie: string, name: string): Promise<string> {
+async function uploadImage(cookie: string, name: string, mime = 'image/png'): Promise<string> {
   const response = await fetch(`${baseUrl}/api/media`, {
     method: 'POST',
     headers: {
       Origin: origin,
       Cookie: cookie,
-      'Content-Type': 'image/png',
-      'X-Mime-Type': 'image/png',
+      'Content-Type': mime,
+      'X-Mime-Type': mime,
       'X-File-Name': encodeURIComponent(name),
     },
     body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -211,6 +216,7 @@ test('email/password sessions enforce access boundaries across social data', asy
   assert.equal(imageResponse.status, 200);
   assert.equal(imageResponse.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(imageResponse.headers.get('content-type'), 'image/png');
+  assert.equal(imageResponse.headers.get('cache-control'), 'no-store');
   assert.equal((await request(avatar)).status, 401);
 
   const aliceProfileState = await json<{
@@ -300,10 +306,22 @@ test('email/password sessions enforce access boundaries across social data', asy
       publicPostId,
     );
 
+  const privateAttachment = await uploadImage(
+    alice.cookie,
+    'private.bin',
+    'application/octet-stream',
+  );
   const privatePost = await request('/api/posts', {
     method: 'POST',
     cookie: alice.cookie,
-    body: { content: 'encrypted payload', isEncrypted: true, encryptionIv: '0123456789abcdef' },
+    body: {
+      content: 'encrypted payload',
+      isEncrypted: true,
+      encryptionIv: '0123456789abcdef',
+      mediaUrl: privateAttachment,
+      mediaType: 'image',
+      mediaIv: 'iv',
+    },
   });
   assert.equal(privatePost.status, 201);
   const { id: privatePostId } = await json<{ id: string }>(privatePost);
@@ -320,6 +338,37 @@ test('email/password sessions enforce access boundaries across social data', asy
 
   const bob = await register('bob@example.test');
   await createProfile(bob.cookie, 'bob');
+  assert.equal((await request(privateAttachment, { cookie: alice.cookie })).status, 200);
+  assert.equal((await request(privateAttachment, { cookie: bob.cookie })).status, 404);
+  assert.equal((await request(avatar, { cookie: bob.cookie })).status, 200);
+  const draftMedia = await uploadImage(alice.cookie, 'draft.png');
+  assert.equal((await request(draftMedia, { cookie: bob.cookie })).status, 404);
+  assert.equal(
+    (
+      await request('/api/posts', {
+        method: 'POST',
+        cookie: bob.cookie,
+        body: {
+          content: 'attachment test',
+          isEncrypted: false,
+          mediaUrl: draftMedia,
+          mediaType: 'image',
+        },
+      })
+    ).status,
+    400,
+  );
+  const privateReply = await request('/api/posts', {
+    method: 'POST',
+    cookie: bob.cookie,
+    body: { content: 'private reply', isEncrypted: true, parentPostId: publicPostId },
+  });
+  assert.equal(privateReply.status, 201);
+  const { id: privateReplyId } = await json<{ id: string }>(privateReply);
+  assert.equal(
+    database.prepare('SELECT 1 FROM notifications WHERE post_id = ?').get(privateReplyId),
+    undefined,
+  );
   const bobState = await json<{
     posts: { id: string; hashtags: string[]; linkMetadata: unknown }[];
     notifications: { type: string }[];
@@ -389,16 +438,26 @@ test('email/password sessions enforce access boundaries across social data', asy
     },
   });
   assert.ok(hybridEnvelope.length > 3000);
+  const attachment = await uploadImage(alice.cookie, 'encrypted.bin', 'application/octet-stream');
+  assert.equal((await request(attachment, { cookie: bob.cookie })).status, 404);
   const messageResponse = await request(`/api/conversations/${bob.uid}/messages`, {
     method: 'POST',
     cookie: alice.cookie,
-    body: { ciphertext: 'encrypted message', iv: hybridEnvelope },
+    body: {
+      ciphertext: 'encrypted message',
+      iv: hybridEnvelope,
+      mediaUrl: attachment,
+      mediaType: 'image',
+      mediaIv: 'iv',
+    },
   });
   assert.equal(messageResponse.status, 201);
   const { convId, id: messageId } = await json<{ convId: string; id: string }>(messageResponse);
 
   const charlie = await register('charlie@example.test');
   await createProfile(charlie.cookie, 'charlie');
+  assert.equal((await request(attachment, { cookie: bob.cookie })).status, 200);
+  assert.equal((await request(attachment, { cookie: charlie.cookie })).status, 404);
   assert.equal(
     (await request(`/api/conversations/${convId}/messages`, { cookie: charlie.cookie })).status,
     404,
@@ -415,6 +474,22 @@ test('email/password sessions enforce access boundaries across social data', asy
       })
     ).status,
     404,
+  );
+  assert.equal(
+    (
+      await request(`/api/conversations/${convId}/messages/${messageId}`, {
+        method: 'DELETE',
+        cookie: alice.cookie,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await request(attachment, { cookie: bob.cookie })).status, 404);
+  assert.equal(
+    database
+      .prepare('SELECT last_message_ciphertext AS preview FROM conversations WHERE id = ?')
+      .get(convId)?.preview,
+    '',
   );
 
   const aliceNotifications = await json<{ notifications: { id: string; actorUid: string }[] }>(
@@ -454,7 +529,7 @@ test('email/password sessions enforce access boundaries across social data', asy
   }
   assert.equal(
     (
-      await request('/api/auth/login', {
+      await request('/api/auth/LOGIN/', {
         method: 'POST',
         body: { email: 'unknown@example.test', password: 'valid-length-test-password' },
       })
@@ -466,13 +541,84 @@ test('email/password sessions enforce access boundaries across social data', asy
     200,
   );
   assert.equal((await request(avatar)).status, 401);
-  assert.equal(
-    (await request('/api/auth/logout', { method: 'POST', cookie: alice.cookie })).status,
-    204,
-  );
+  const socket = new WebSocket(`${baseUrl.replace('http:', 'ws:')}/ws`, {
+    headers: { Cookie: alice.cookie, Origin: origin },
+  });
+  try {
+    await once(socket, 'open');
+    assert.equal(
+      (await request('/api/auth/logout', { method: 'POST', cookie: alice.cookie })).status,
+      204,
+    );
+    const closed = once(socket, 'close', { signal: AbortSignal.timeout(3000) });
+    socket.send(JSON.stringify({ type: 'typing', convId, recipientUid: bob.uid }));
+    await closed;
+  } finally {
+    socket.terminate();
+  }
   assert.equal((await request('/api/state', { cookie: alice.cookie })).status, 401);
+
+  const rotation = {
+    previousPublicKey: '{"kty":"EC","crv":"P-256"}',
+    publicKeyJwk: 'replacement-key',
+    keyFingerprint: 'replacement-fingerprint',
+    encryptedPrivateKey: 'replacement-vault',
+    keySalt: 'replacement-salt',
+    keyIv: 'replacement-iv',
+  };
+  assert.equal(
+    (
+      await request('/api/account/keys', {
+        method: 'PUT',
+        cookie: bob.cookie,
+        body: rotation,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await request('/api/account/keys', {
+        method: 'PUT',
+        cookie: bob.cookie,
+        body: { ...rotation, encryptedPrivateKey: 'stale-vault' },
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await json<{ vault: { encryptedPrivateKey: string } }>(
+        await request('/api/vault', { cookie: bob.cookie }),
+      )
+    ).vault.encryptedPrivateKey,
+    'replacement-vault',
+  );
+
+  const bobMediaUrl = await uploadImage(bob.cookie, 'bob-private.png');
+  const bobMediaFileId = bobMediaUrl.substring(bobMediaUrl.lastIndexOf('/') + 1);
+  const bobMediaPath = path.join(temporaryDirectory, 'uploads', bob.uid, bobMediaFileId);
+  assert.ok(fs.existsSync(bobMediaPath));
+
+  database.exec(`
+    CREATE TRIGGER reject_account_delete
+    BEFORE DELETE ON accounts
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated account deletion failure');
+    END;
+  `);
+  try {
+    const failedPurge = await request('/api/account', { method: 'DELETE', cookie: bob.cookie });
+    assert.equal(failedPurge.status, 500);
+    assert.equal((await request('/api/auth/session', { cookie: bob.cookie })).status, 200);
+    assert.equal((await request(bobMediaUrl, { cookie: bob.cookie })).status, 200);
+    assert.ok(fs.existsSync(bobMediaPath));
+  } finally {
+    database.exec('DROP TRIGGER reject_account_delete');
+  }
 
   const purge = await request('/api/account', { method: 'DELETE', cookie: bob.cookie });
   assert.equal(purge.status, 200);
   assert.equal((await request('/api/auth/session', { cookie: bob.cookie })).status, 401);
+  assert.equal(fs.existsSync(bobMediaPath), false);
 });
