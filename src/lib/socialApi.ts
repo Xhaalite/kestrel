@@ -141,6 +141,7 @@ export async function rotateIdentityKeys(
     await generateHybridIdentityKeyPair(previous);
   const wrapped = await wrapHybridPrivateKeyWithPassphrase(privateKey, newPassphrase);
   const result = await apiPut<{ profile: UserProfile; vault: UserVault }>('/api/account/keys', {
+    previousPublicKey: profile.publicKeyJwk,
     publicKeyJwk,
     keyFingerprint,
     encryptedPrivateKey: wrapped.encryptedPrivateKey,
@@ -245,10 +246,14 @@ export async function createPost(params: {
     repostOfId: params.repostOf?.id || '',
   });
 
-  if (params.parentPost && params.parentPost.authorUid !== params.author.uid) {
+  if (
+    !params.encryptPost &&
+    params.parentPost &&
+    params.parentPost.authorUid !== params.author.uid
+  ) {
     params.onPushNotify?.(params.parentPost.authorUid, 'reply', trimmed.slice(0, 140));
   }
-  if (params.repostOf && params.repostOf.authorUid !== params.author.uid) {
+  if (!params.encryptPost && params.repostOf && params.repostOf.authorUid !== params.author.uid) {
     params.onPushNotify?.(params.repostOf.authorUid, 'repost', trimmed.slice(0, 140));
   }
   for (const mention of mentions) {
