@@ -82,23 +82,16 @@ export const PostComposer: React.FC<PostComposerProps> = ({
     }, 0);
   };
 
-  const handleContentChange = async (newContent: string) => {
-    setContent(newContent);
+  const previewUrl = encryptPost ? undefined : extractUrls(content)[0];
+  const activePreview = linkMetadata?.url === previewUrl ? linkMetadata : null;
 
-    if (encryptPost) {
-      setLinkMetadata(null);
-      return;
-    }
-
-    const urls = extractUrls(newContent);
-    if (urls.length > 0 && !linkMetadata) {
-      const url = urls[0];
-      setFetchingLink(true);
-      const metadata = await fetchLinkMetadata(url);
+  const loadPreview = async () => {
+    if (!previewUrl || fetchingLink) return;
+    setFetchingLink(true);
+    try {
+      setLinkMetadata(await fetchLinkMetadata(previewUrl));
+    } finally {
       setFetchingLink(false);
-      setLinkMetadata(metadata);
-    } else if (urls.length === 0) {
-      setLinkMetadata(null);
     }
   };
 
@@ -122,7 +115,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({
     }
     setSubmitting(true);
     try {
-      await onSubmit({ content, mediaFile, encryptPost, linkMetadata });
+      await onSubmit({ content, mediaFile, encryptPost, linkMetadata: activePreview });
       setContent('');
       clearMedia();
       setEncryptPost(false);
@@ -175,7 +168,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({
             ref={textareaRef}
             rows={3}
             value={content}
-            onChange={(e) => handleContentChange(e.target.value)}
+            onChange={(e) => setContent(e.target.value)}
             placeholder={
               placeholder ||
               (encryptPost
@@ -216,10 +209,20 @@ export const PostComposer: React.FC<PostComposerProps> = ({
             </div>
           )}
 
-          {linkMetadata && (
+          {activePreview && (
             <div className="mt-2">
-              <LinkPreview metadata={linkMetadata} onRemove={() => setLinkMetadata(null)} />
+              <LinkPreview metadata={activePreview} onRemove={() => setLinkMetadata(null)} />
             </div>
+          )}
+
+          {previewUrl && !activePreview && !fetchingLink && (
+            <button
+              type="button"
+              onClick={loadPreview}
+              className="mt-2 text-xs text-blue-700 dark:text-blue-300"
+            >
+              Fetch link preview
+            </button>
           )}
 
           {fetchingLink && (
