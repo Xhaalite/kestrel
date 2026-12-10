@@ -5,7 +5,7 @@ import { MAX_POST_LENGTH, type PostItem, type Timestamp, type UserProfile } from
 import { MediaRenderer } from './MediaRenderer';
 import { LinkPreview } from './LinkPreview';
 
-interface PostCardProps {
+export interface PostCardProps {
   post: PostItem;
   currentUser: UserProfile;
   authorProfile?: UserProfile;
