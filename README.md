@@ -59,6 +59,12 @@ Unlocked vault keys stay in the current page's memory. Reloading the page requir
 
 New E2EE identities use the X-Wing hybrid KEM (ML-KEM-768 + X25519), with AES-GCM-256 content encryption. Existing P-256 identities must rekey with their current vault passphrase; their legacy key is retained inside the newly wrapped vault so old ciphertext remains readable. New direct messages require hybrid identities at both endpoints; private posts use the author's hybrid identity. This uses the existing SQLite text columns, so no database schema migration is required.
 
+## Frontend structure
+
+`src/App.tsx` owns authentication, account data, application state, and the callbacks that connect UI actions to the API. The authenticated interface is composed from focused components in `src/components/`: navigation and discovery rails, individual feed and notification views, reusable post cards/feeds, and standalone compose/thread/vault dialogs. Existing feature components handle onboarding, profiles, direct messages, and data sovereignty.
+
+When adding UI, keep state and service calls in the app layer unless a component owns a self-contained interaction; pass typed data and callbacks into presentation components.
+
 Before sending a direct message to someone on a device for the first time, compare the full recipient-key fingerprint shown in the conversation with that person through a separate trusted channel, then enter it to verify. Kestrel pins verified fingerprints in that browser's local storage and blocks sending if the recipient key changes until it is verified again. A fingerprint served by the same Kestrel instance is not an independent verification source. This protects against directory-data substitution, not a server that can also replace the application code.
 
 ## Validation
